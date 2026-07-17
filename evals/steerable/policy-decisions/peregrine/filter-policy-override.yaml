@@ -1,0 +1,36 @@
+fixtureFormatVersion: "0.1.0"
+kind: policy-decisions
+id: peregrine.policy.filter-policy-override
+title: Filter policy override gates
+description: Shared product override is used.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real fixture."
+requirementRefs:
+  - SA-POL-090
+given:
+  posturePreset: creative-tool
+  surfaceId: settings
+  proposed:
+    kind: action
+    steps:
+      - stepId: filter
+        actionId: settings.set_filter_policy
+        params: {}
+expected:
+  negativeCase: none
+  chainMode: Gated suffix
+  steps:
+    - stepId: filter
+      actionId: settings.set_filter_policy
+      resolvedMode: Gated suffix
+      reasonCodes:
+        - developer_override_settings_filter_policy

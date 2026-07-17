@@ -1,0 +1,18 @@
+{
+  "id": "ashby-notion-product-designer",
+  "strata": ["adjacent_product_designer", "us_onsite", "company_scale_large"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/ashby/notion.json",
+    "adapter": "ashby",
+    "titlePattern": "^Product Designer$"
+  },
+  "company": {
+    "name": "Notion",
+    "tier": "A",
+    "industryTags": ["b2b-saas"],
+    "stage": "late",
+    "notes": "Established household-name collaboration software company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" }
+}

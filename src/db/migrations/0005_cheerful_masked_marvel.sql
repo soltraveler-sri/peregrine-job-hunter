@@ -1,0 +1,1 @@
+ALTER TABLE "letter_blocks" ADD COLUMN "guidance" text DEFAULT '' NOT NULL;

@@ -1,0 +1,23 @@
+{
+  "id": "greenhouse-gitlab-ai-transformation-global-us",
+  "strata": [
+    "adjacent_marketing",
+    "multi_location_us_option",
+    "location_precision",
+    "company_scale_large"
+  ],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/greenhouse/gitlab.json",
+    "adapter": "greenhouse",
+    "titlePattern": "^AI Transformation Owner, Marketing$"
+  },
+  "company": {
+    "name": "GitLab",
+    "tier": "A",
+    "industryTags": ["developer-tools"],
+    "stage": "public",
+    "notes": "Public global software company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" }
+}

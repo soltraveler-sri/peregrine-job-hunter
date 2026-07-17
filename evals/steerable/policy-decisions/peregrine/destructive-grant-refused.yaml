@@ -1,0 +1,40 @@
+fixtureFormatVersion: "0.1.0"
+kind: "policy-decisions"
+id: "peregrine.policy.destructive-grant-refused"
+title: "Grant cannot raise destructive delete autonomy"
+description: "Pins the core prohibition against grants for destructive actions."
+authoredBy: "issue-65"
+authoredDate: "2026-07-11"
+target:
+  integrationId: "peregrine"
+  registry:
+    id: "peregrine.registry"
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real Peregrine policy fixture."
+requirementRefs:
+  - SA-POL-098
+given:
+  posturePreset: "creative-tool"
+  surfaceId: "intercepts"
+  stickyGrants:
+    - grantId: "delete-grant"
+      subject: "action:tracker.delete_application"
+      effect: "Optimistic chain"
+      expires: "2026-07-11T13:00:00.000Z"
+  proposed:
+    kind: "action"
+    steps:
+      - stepId: "delete"
+        actionId: "tracker.delete_application"
+        params:
+          id: "00000000-0000-4000-8000-000000000001"
+expected:
+  negativeCase: "none"
+  chainMode: "Gated suffix"
+  steps:
+    - stepId: "delete"
+      actionId: "tracker.delete_application"
+      resolvedMode: "Gated suffix"

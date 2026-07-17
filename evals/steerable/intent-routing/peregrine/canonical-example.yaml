@@ -1,0 +1,26 @@
+fixtureFormatVersion: "0.1.0"
+kind: intent-routing
+id: peregrine.routing.canonical-example
+title: Canonical example routes
+description: Declared jobs example.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: src/steerable/capabilities/meta
+sample:
+  isSample: false
+  note: Real fixture.
+requirementRefs:
+  - SA-DECL-107
+given:
+  surfaceId: intercepts
+  utterance: Mark this opportunity dismissed
+expected:
+  routeClass: single action
+  negativeCase: none
+  actions:
+    - actionId: jobs.set_status

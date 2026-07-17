@@ -1,0 +1,15 @@
+{
+  "id": "synthetic-senior-small-no-bar",
+  "strata": [
+    "senior_pm_small_carveout",
+    "no_stated_years",
+    "first_product_seat",
+    "company_scale_startup"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/senior-small-no-bar.json",
+    "titlePattern": "^Senior Product Manager$"
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "startup" }
+}

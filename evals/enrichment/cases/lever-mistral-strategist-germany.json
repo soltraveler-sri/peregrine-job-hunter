@@ -1,0 +1,23 @@
+{
+  "id": "lever-mistral-strategist-germany",
+  "strata": [
+    "nonfit_adjacent",
+    "explicit_non_us",
+    "title_non_us_signal",
+    "company_scale_midsize"
+  ],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/lever/mistral.json",
+    "adapter": "lever",
+    "titlePattern": "^AI Deployment Strategist - Munich, Germany$"
+  },
+  "company": {
+    "name": "Mistral AI",
+    "tier": "A",
+    "industryTags": ["ai"],
+    "stage": "growth",
+    "notes": "Fast-growing global AI company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "midsize" }
+}

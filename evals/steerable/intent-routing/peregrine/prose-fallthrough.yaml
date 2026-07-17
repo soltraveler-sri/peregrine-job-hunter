@@ -1,0 +1,29 @@
+fixtureFormatVersion: "0.1.0"
+kind: intent-routing
+id: peregrine.routing.prose-fallthrough
+title: Prose falls through
+description: Model scope exclusion is represented as clarification.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: src/steerable/capabilities/meta
+sample:
+  isSample: false
+  note: Real fixture.
+requirementRefs:
+  - SA-EXEC-020
+given:
+  surfaceId: intercepts
+  utterance: "I applied to two jobs today, please track them: PM at Acme and PM at Orbit."
+expected:
+  routeClass: clarification
+  negativeCase: clarification
+  clarification:
+    missing:
+      - field: model_routing
+        reason: deterministic fallthrough
+  escalationReason: model_layer_excluded

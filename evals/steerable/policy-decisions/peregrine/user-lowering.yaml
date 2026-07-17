@@ -1,0 +1,40 @@
+fixtureFormatVersion: "0.1.0"
+kind: "policy-decisions"
+id: "peregrine.policy.user-lowering"
+title: "User lowering makes tracker create gated"
+description: "Operator preference may only reduce autonomy."
+authoredBy: "issue-65"
+authoredDate: "2026-07-11"
+target:
+  integrationId: "peregrine"
+  registry:
+    id: "peregrine.registry"
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real Peregrine policy fixture."
+requirementRefs:
+  - SA-POL-101
+given:
+  posturePreset: "creative-tool"
+  surfaceId: "intercepts"
+  sessionContext:
+    userMinimumMode: "Gated suffix"
+  proposed:
+    kind: "action"
+    steps:
+      - stepId: "create"
+        actionId: "tracker.create_application"
+        params:
+          title: "PM"
+          status: "applied"
+expected:
+  negativeCase: "none"
+  chainMode: "Gated suffix"
+  steps:
+    - stepId: "create"
+      actionId: "tracker.create_application"
+      resolvedMode: "Gated suffix"
+      reasonCodes:
+        - user_autonomy_lowered

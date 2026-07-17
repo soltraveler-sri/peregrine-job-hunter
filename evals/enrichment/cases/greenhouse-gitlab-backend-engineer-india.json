@@ -1,0 +1,18 @@
+{
+  "id": "greenhouse-gitlab-backend-engineer-india",
+  "strata": ["nonfit_engineering", "explicit_non_us", "company_scale_large"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/greenhouse/gitlab.json",
+    "adapter": "greenhouse",
+    "titlePattern": "^Backend Engineer, Analytics Instrumentation \\(Golang\\)\\s*$"
+  },
+  "company": {
+    "name": "GitLab",
+    "tier": "A",
+    "industryTags": ["developer-tools"],
+    "stage": "public",
+    "notes": "Public global software company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" }
+}

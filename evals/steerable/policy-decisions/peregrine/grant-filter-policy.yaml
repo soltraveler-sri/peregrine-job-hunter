@@ -1,0 +1,41 @@
+fixtureFormatVersion: "0.1.0"
+kind: policy-decisions
+id: peregrine.policy.grant-filter-policy
+title: Grant raises filter-policy autonomy
+description: Valid non-destructive grant removes repeat gate.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real fixture."
+requirementRefs:
+  - SA-POL-097
+given:
+  posturePreset: creative-tool
+  surfaceId: settings
+  stickyGrants:
+    - grantId: filter-grant
+      subject: "action:settings.set_filter_policy"
+      effect: Optimistic chain
+      expires: "2026-07-11T13:00:00.000Z"
+  proposed:
+    kind: action
+    steps:
+      - stepId: filter
+        actionId: settings.set_filter_policy
+        params: {}
+expected:
+  negativeCase: none
+  chainMode: Optimistic chain
+  steps:
+    - stepId: filter
+      actionId: settings.set_filter_policy
+      resolvedMode: Optimistic chain
+      reasonCodes:
+        - grant_used

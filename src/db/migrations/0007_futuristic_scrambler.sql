@@ -1,0 +1,1 @@
+ALTER TABLE "companies" ADD COLUMN "resolve_attempts" integer DEFAULT 0 NOT NULL;

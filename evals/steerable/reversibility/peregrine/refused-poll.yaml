@@ -1,0 +1,48 @@
+fixtureFormatVersion: "0.1.0"
+kind: reversibility
+id: peregrine.undo.refused-poll
+title: Aggregate poll undo refuses
+description: Irreversible scope is disclosed.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real fixture."
+requirementRefs:
+  - SA-LED-114
+given:
+  executed:
+    scope: chain
+    steps:
+      - stepId: poll
+        actionId: poll.trigger_run
+        params: {}
+        status: succeeded
+        reversibilityKind: irreversible
+        undoMechanism: honest_irreversible
+        undoHandleStatus: not_claimed
+    ledgerState:
+      surfaceId: watchlist
+      posturePreset: creative-tool
+  undoRequest:
+    scope: aggregate-chain
+    targetStepIds:
+      - poll
+expected:
+  negativeCase: undo-refusal
+  undoOutcome: refused-with-disclosure
+  order: []
+  stepResults:
+    - stepId: poll
+      result: not-undoable
+  disclosure:
+    reasonCode: undo_refused
+    messageContains:
+      - Partial undo
+      - "not reversed poll"

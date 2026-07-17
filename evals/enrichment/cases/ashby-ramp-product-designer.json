@@ -1,0 +1,18 @@
+{
+  "id": "ashby-ramp-product-designer",
+  "strata": ["adjacent_product_designer", "us_onsite", "company_scale_large"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/ashby/ramp.json",
+    "adapter": "ashby",
+    "titlePattern": "^Product Designer$"
+  },
+  "company": {
+    "name": "Ramp",
+    "tier": "A",
+    "industryTags": ["fintech"],
+    "stage": "late",
+    "notes": "Established large financial-technology company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" }
+}

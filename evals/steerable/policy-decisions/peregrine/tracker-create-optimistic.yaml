@@ -1,0 +1,37 @@
+fixtureFormatVersion: "0.1.0"
+kind: "policy-decisions"
+id: "peregrine.policy.tracker-create-optimistic"
+title: "Tracker create uses optimistic chain"
+description: "Pins the mutating undoable creative-tool cell."
+authoredBy: "issue-65"
+authoredDate: "2026-07-11"
+target:
+  integrationId: "peregrine"
+  registry:
+    id: "peregrine.registry"
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real Peregrine policy fixture."
+requirementRefs:
+  - SA-POL-080
+given:
+  posturePreset: "creative-tool"
+  surfaceId: "intercepts"
+  proposed:
+    kind: "action"
+    steps:
+      - stepId: "create"
+        actionId: "tracker.create_application"
+        params:
+          title: "PM"
+          company: "Acme"
+          status: "applied"
+expected:
+  negativeCase: "none"
+  chainMode: "Optimistic chain"
+  steps:
+    - stepId: "create"
+      actionId: "tracker.create_application"
+      resolvedMode: "Optimistic chain"

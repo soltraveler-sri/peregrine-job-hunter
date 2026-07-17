@@ -1,0 +1,26 @@
+fixtureFormatVersion: "0.1.0"
+kind: intent-routing
+id: peregrine.routing.navigation
+title: Navigation routes
+description: Declared nav action.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: src/steerable/capabilities/meta
+sample:
+  isSample: false
+  note: Real fixture.
+requirementRefs:
+  - SA-EXEC-021
+given:
+  surfaceId: intercepts
+  utterance: Open settings
+expected:
+  routeClass: single action
+  negativeCase: none
+  actions:
+    - actionId: nav.open_surface

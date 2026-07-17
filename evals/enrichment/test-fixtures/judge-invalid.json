@@ -1,0 +1,7 @@
+{
+  "decisiveFactorsNamed": 6,
+  "wordLimitCompliance": 5,
+  "scoreConsistency": 5,
+  "reasoning": "An out-of-range dimension must fail strict parsing.",
+  "unexpected": true
+}

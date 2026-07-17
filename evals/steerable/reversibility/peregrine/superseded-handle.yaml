@@ -1,0 +1,49 @@
+fixtureFormatVersion: "0.1.0"
+kind: reversibility
+id: peregrine.undo.superseded-handle
+title: Superseded handle discloses
+description: Stale inverse is not silently skipped.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real fixture."
+requirementRefs:
+  - SA-LED-077
+given:
+  executed:
+    scope: single-action
+    steps:
+      - stepId: create
+        actionId: tracker.create_application
+        params:
+          title: PM
+          status: applied
+        status: succeeded
+        reversibilityKind: undoable
+        undoMechanism: declared_inverse
+        undoHandleStatus: superseded
+    ledgerState:
+      surfaceId: intercepts
+      posturePreset: creative-tool
+  undoRequest:
+    scope: single-step
+    targetStepIds:
+      - create
+expected:
+  negativeCase: undo-refusal
+  undoOutcome: failed-with-disclosure
+  order: []
+  stepResults:
+    - stepId: create
+      result: undo-failed
+  disclosure:
+    reasonCode: undo_superseded
+    messageContains:
+      - superseded

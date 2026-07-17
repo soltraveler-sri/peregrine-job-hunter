@@ -1,0 +1,451 @@
+import type {
+  FilterPolicy,
+  LocationEligibility,
+  WorkplaceType,
+} from "./types";
+import { NON_US_PLACES, US_CITIES, US_STATES, US_STATE_CODES } from "./us-geo";
+
+/**
+ * Core normalization, stages 2–3 (DESIGN.md §6). Provider-blind: operates
+ * only on canonical draft fields. Deterministic rules resolve what they can;
+ * the classifier fallback is injected by the caller so this module never
+ * imports LLM code (replay/eval reuse, §15).
+ */
+
+// ---------------------------------------------------------------------------
+// Per-location analysis
+// ---------------------------------------------------------------------------
+
+export interface LocationAnalysis {
+  workplaceType: WorkplaceType;
+  scope: "us" | "non_us" | "unknown";
+  state: string | null;
+  confidence: number;
+  rule: string;
+}
+
+const REMOTE_PATTERN = /\bremote\b|\banywhere\b|\bdistributed\b|work from home/;
+const HYBRID_PATTERN = /\bhybrid\b/;
+const ONSITE_PATTERN = /\bin[- ]office\b|\bon[- ]site\b|\bonsite\b/;
+const US_PATTERN =
+  /\b(?:us|usa|u\.s\.a?\.?|united states|north america|americas?)\b/;
+
+function findStateCode(original: string): string | null {
+  // Uppercase two-letter codes in state position: "Austin, TX", "(NY)", "TX".
+  const matches = original.matchAll(/(?:^|[\s,([/])([A-Z]{2})(?=$|[\s,)\]/.])/g);
+  for (const match of matches) {
+    if (US_STATE_CODES.has(match[1])) return match[1];
+  }
+  return null;
+}
+
+// Longest names first so "washington, d.c." resolves to DC before the bare
+// "washington" → WA match fires.
+const STATE_NAME_ENTRIES = Object.entries(US_STATES).sort(
+  (a, b) => b[0].length - a[0].length,
+);
+
+function findStateName(lower: string): string | null {
+  for (const [name, code] of STATE_NAME_ENTRIES) {
+    // No trailing \b — names ending in "." ("washington, d.c.") never match
+    // a word boundary at end-of-string; a not-alphanumeric lookahead works.
+    const pattern = new RegExp(`\\b${name.replace(/[.,]/g, "\\$&")}(?![a-z0-9])`);
+    if (pattern.test(lower)) return code;
+  }
+  return null;
+}
+
+function findCity(lower: string): string | null {
+  const segments = lower
+    .split(/[,;/()•·–—-]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const segment of segments) {
+    if (US_CITIES[segment]) return US_CITIES[segment];
+  }
+  return null;
+}
+
+const NON_US_SUBSTRING_PATTERNS = [...NON_US_PLACES]
+  .filter((place) => place.length >= 4)
+  .map((place) => new RegExp(`\\b${place.replace(/[.\s]/g, "\\$&")}\\b`));
+
+function hasNonUsPlace(lower: string): boolean {
+  const segments = lower
+    .split(/[,;/()•·–—-]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  // Exact segment match catches short entries ("uk") without false hits
+  // inside words; word-bounded substring match catches compounds like
+  // "United Kingdom Locations".
+  if (segments.some((segment) => NON_US_PLACES.has(segment))) return true;
+  return NON_US_SUBSTRING_PATTERNS.some((pattern) => pattern.test(lower));
+}
+
+export function analyzeLocation(location: string): LocationAnalysis {
+  const original = location.trim();
+  const lower = original.toLowerCase();
+
+  let workplaceType: WorkplaceType = "unknown";
+  let rule = "none";
+  if (HYBRID_PATTERN.test(lower)) {
+    workplaceType = "hybrid";
+    rule = "hybrid_keyword";
+  } else if (REMOTE_PATTERN.test(lower)) {
+    workplaceType = "remote";
+    rule = "remote_keyword";
+  } else if (ONSITE_PATTERN.test(lower)) {
+    workplaceType = "onsite";
+    rule = "onsite_keyword";
+  }
+
+  const usSignal = US_PATTERN.test(lower);
+  const nonUsSignal = hasNonUsPlace(lower);
+  const state =
+    findStateCode(original) ?? findStateName(lower) ?? findCity(lower);
+
+  let scope: LocationAnalysis["scope"] = "unknown";
+  // Explicit US signal (or a resolved state) wins over a non-US mention in
+  // the same string ("Remote - US or Canada" → the US option exists).
+  if (usSignal || state) scope = "us";
+  else if (nonUsSignal) scope = "non_us";
+
+  // A bare city/state with no workplace keyword reads as an office location.
+  if (workplaceType === "unknown" && state && !usSignal) {
+    workplaceType = "onsite";
+    rule = "city_or_state_only";
+  }
+
+  let confidence = 0.5;
+  if (scope !== "unknown" && workplaceType !== "unknown") confidence = 0.9;
+  else if (scope !== "unknown" || workplaceType !== "unknown") confidence = 0.7;
+
+  return { workplaceType, scope, state, confidence, rule };
+}
+
+// ---------------------------------------------------------------------------
+// Eligibility mapping (§7)
+// ---------------------------------------------------------------------------
+
+const ELIGIBILITY_RANK: Record<LocationEligibility, number> = {
+  eligible: 4,
+  soft: 3,
+  exceptional_only: 2,
+  ineligible: 1,
+  unknown: 0,
+};
+
+export function mapEligibility(
+  workplaceType: WorkplaceType,
+  scope: "us" | "non_us" | "unknown",
+  state: string | null,
+  policy: FilterPolicy,
+): LocationEligibility | null {
+  if (scope === "non_us") return policy.location.nonUs;
+  if (workplaceType === "remote") {
+    // Remote with no explicit region: treat as remote-US (US-centric
+    // watchlist); the per-location confidence reflects the assumption.
+    return policy.location.remoteUs;
+  }
+  if (scope === "us") {
+    if (state) {
+      return policy.location.hybridOrOnsiteStates[state] ?? policy.location.otherUs;
+    }
+    return null; // US office, state unresolved — classifier territory
+  }
+  return null; // nothing to go on
+}
+
+// ---------------------------------------------------------------------------
+// Rules over the whole job (stage 2)
+// ---------------------------------------------------------------------------
+
+export interface NormalizationInput {
+  title: string;
+  locations: string[];
+  descriptionHtml: string;
+  /** Stage-1 structured value from the adapter ("unknown" when absent). */
+  workplaceType: WorkplaceType;
+}
+
+export interface RulesOutcome {
+  workplaceType: WorkplaceType;
+  locationEligibility: LocationEligibility;
+  conclusive: boolean;
+  confidence: number;
+  rule: string;
+}
+
+function stripTags(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function applyRules(input: NormalizationInput, policy: FilterPolicy): RulesOutcome {
+  const all = input.locations.map(analyzeLocation);
+
+  // Geo-less workplace keywords ("Hybrid", "In-Office") are modifiers that
+  // qualify the other location strings (Cloudflare's location.name works
+  // this way, with the real cities in offices) — they set the workplace
+  // context but are not themselves candidate locations.
+  const isModifier = (a: LocationAnalysis) =>
+    a.scope === "unknown" &&
+    a.state === null &&
+    (a.rule === "hybrid_keyword" || a.rule === "onsite_keyword");
+  const modifierWp = all.find(isModifier)?.workplaceType;
+  const analyses = all.filter((a) => !isModifier(a));
+
+  // Fold in workplace context (modifier string, else the adapter's stage-1
+  // structured value) where a location string carried no signal of its own.
+  const contextWp = modifierWp ?? input.workplaceType;
+  for (const analysis of analyses) {
+    if (analysis.workplaceType === "unknown" && contextWp !== "unknown") {
+      analysis.workplaceType = contextWp;
+      analysis.rule = analysis.rule === "none" ? "adapter_structured" : analysis.rule;
+    } else if (analysis.rule === "city_or_state_only" && contextWp !== "unknown") {
+      // Explicit context (a "Hybrid" modifier string or the adapter's
+      // structured field) beats the bare-city onsite guess.
+      analysis.workplaceType = contextWp;
+    }
+  }
+
+  // Multiple locations → evaluate each, take the best achievable (§6).
+  let best: { eligibility: LocationEligibility; analysis: LocationAnalysis } | null = null;
+  let anyInconclusive = analyses.length === 0;
+  for (const analysis of analyses) {
+    const eligibility = mapEligibility(
+      analysis.workplaceType,
+      analysis.scope,
+      analysis.state,
+      policy,
+    );
+    if (eligibility === null) {
+      anyInconclusive = true;
+      continue;
+    }
+    const better =
+      !best ||
+      ELIGIBILITY_RANK[eligibility] > ELIGIBILITY_RANK[best.eligibility] ||
+      // Equal eligibility: prefer the remote option — "Miami, FL" and
+      // "Remote (US)" are both eligible, but remote is the truer summary.
+      (ELIGIBILITY_RANK[eligibility] === ELIGIBILITY_RANK[best.eligibility] &&
+        analysis.workplaceType === "remote" &&
+        best.analysis.workplaceType !== "remote");
+    if (better) {
+      best = { eligibility, analysis };
+    }
+  }
+
+  // Description scan — only when locations resolved nothing (first ~2KB).
+  if (!best) {
+    const text = stripTags(input.descriptionHtml.slice(0, 2048)).toLowerCase();
+    const remoteInDesc =
+      /\b(?:fully remote|remote[- ]first|100% remote|this (?:is a|role is) remote)\b/.test(
+        text,
+      ) ||
+      (input.workplaceType === "remote" && text.length > 0);
+    const usInDesc = /\b(?:united states|us[- ]based|u\.s\.)\b/.test(text);
+    if (remoteInDesc || input.workplaceType === "remote") {
+      return {
+        workplaceType: "remote",
+        locationEligibility: policy.location.remoteUs,
+        conclusive: usInDesc, // remote + explicit US in description: settled
+        confidence: usInDesc ? 0.8 : 0.55,
+        rule: usInDesc ? "description_remote_us" : "description_remote",
+      };
+    }
+    return {
+      workplaceType: input.workplaceType,
+      locationEligibility: "unknown",
+      conclusive: false,
+      confidence: 0.3,
+      rule: "no_signal",
+    };
+  }
+
+  // Best is ineligible but other locations couldn't be read — a better
+  // option might exist; let the classifier look.
+  const conclusive = !(
+    anyInconclusive && ELIGIBILITY_RANK[best.eligibility] <= ELIGIBILITY_RANK.ineligible
+  );
+
+  // Bare "Remote" with no region is an assumption, not a fact.
+  const assumedUs =
+    best.analysis.workplaceType === "remote" && best.analysis.scope === "unknown";
+
+  return {
+    workplaceType: best.analysis.workplaceType,
+    locationEligibility: best.eligibility,
+    conclusive,
+    confidence: assumedUs ? 0.65 : best.analysis.confidence,
+    rule: assumedUs ? "bare_remote_assumed_us" : best.analysis.rule,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Full normalization (stage 2 → stage 3 fallback)
+// ---------------------------------------------------------------------------
+
+export interface ClassifierVerdict {
+  workplaceType: WorkplaceType;
+  usEligible: boolean;
+  states: string[];
+  confidence: number;
+}
+
+export type ClassifyFn = (input: {
+  title: string;
+  locations: string[];
+  descriptionText: string;
+}) => Promise<ClassifierVerdict | null>;
+
+export interface NormalizationOutcome {
+  workplaceType: WorkplaceType;
+  locationEligibility: LocationEligibility;
+  method: "rules" | "classifier";
+  confidence: number;
+  rule: string;
+  classifierUsed: boolean;
+}
+
+export function eligibilityFromVerdict(
+  verdict: ClassifierVerdict,
+  policy: FilterPolicy,
+): LocationEligibility {
+  if (!verdict.usEligible) return policy.location.nonUs;
+  if (verdict.workplaceType === "remote") return policy.location.remoteUs;
+  let best: LocationEligibility = "unknown";
+  for (const state of verdict.states) {
+    const eligibility =
+      policy.location.hybridOrOnsiteStates[state.toUpperCase()] ?? policy.location.otherUs;
+    if (ELIGIBILITY_RANK[eligibility] > ELIGIBILITY_RANK[best]) best = eligibility;
+  }
+  if (best === "unknown") best = policy.location.otherUs;
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Non-US title guard (precision-first)
+//
+// Aggregators (TheirStack) tag a posting's country by the COMPANY's HQ, so a US
+// company's Germany role arrives labelled "US" with the real location only in
+// the title ("Senior PM - Germany"). The structured-location filter never sees
+// the title, so such a job passes as US-remote and can reach the digest.
+//
+// This guard downgrades a job to the policy's non-US eligibility, but ONLY when
+// BOTH gates hold, so it can't over-block genuine US roles:
+//   (a) WEAK US basis — no location resolved to a real US state/city (the
+//       aggregator-mislabel fingerprint; a bare "US"/"Remote" tag only).
+//   (b) UNAMBIGUOUS non-US title tag — a trailing title segment that IS exactly
+//       a known non-US place, with NO competing US signal in the tag.
+// So "Austin, TX", "US, supporting EMEA", "Global PM", and "…- Latin America
+// Expansion" (extra words) all pass through untouched; "…- Germany" is caught.
+// ---------------------------------------------------------------------------
+
+const TITLE_TAG_DELIMITERS = /[,;/()•·–—|\-[\]]/;
+const TITLE_WORKPLACE_WORDS =
+  /\b(?:remote|hybrid|on[- ]?site|in[- ]?office|based|full[- ]?time|part[- ]?time|contract|w2|c2c)\b/g;
+
+/** True when a location string resolves to a concrete US state or US city. */
+function hasResolvedUsPlace(locations: string[]): boolean {
+  return locations.some((loc) => {
+    const original = loc.trim();
+    const lower = original.toLowerCase();
+    return Boolean(findStateCode(original) || findStateName(lower) || findCity(lower));
+  });
+}
+
+/**
+ * True when the title's trailing tag names an explicit non-US location with no
+ * competing US signal. Conservative: a trailing segment must BE (exactly) a
+ * known non-US place after stripping workplace qualifiers — so "…- Germany",
+ * "(Berlin)", "…- Remote (Europe)" fire, while "…, Payments", "…- Latin America
+ * Expansion", and "…- US & Germany" do not.
+ */
+function titleTagNonUs(title: string): boolean {
+  const segments = title
+    .toLowerCase()
+    .split(TITLE_TAG_DELIMITERS)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length < 2) return false; // no tag beyond the role itself
+  const tail = segments.slice(1);
+  if (tail.some((s) => US_PATTERN.test(s))) return false; // competing US signal → abstain
+  return tail.some((s) => {
+    const cleaned = s.replace(TITLE_WORKPLACE_WORDS, "").replace(/\s+/g, " ").trim();
+    return cleaned.length > 0 && NON_US_PLACES.has(cleaned);
+  });
+}
+
+/**
+ * Downgrade to the policy's non-US eligibility when both guard gates hold;
+ * otherwise return the outcome unchanged. Never touches an already-ineligible
+ * result, and never fires when a real US state/city was resolved.
+ */
+export function applyNonUsTitleGuard(
+  input: NormalizationInput,
+  outcome: NormalizationOutcome,
+  policy: FilterPolicy,
+): NormalizationOutcome {
+  if (outcome.locationEligibility === "ineligible") return outcome;
+  if (hasResolvedUsPlace(input.locations)) return outcome; // strong US basis — trust it
+  if (!titleTagNonUs(input.title)) return outcome;
+  return {
+    ...outcome,
+    locationEligibility: policy.location.nonUs,
+    rule: `${outcome.rule}+title_non_us`,
+  };
+}
+
+export async function normalizeJob(
+  input: NormalizationInput,
+  policy: FilterPolicy,
+  classify?: ClassifyFn,
+): Promise<NormalizationOutcome> {
+  const rules = applyRules(input, policy);
+  let outcome: NormalizationOutcome;
+
+  if (rules.conclusive || !classify) {
+    outcome = {
+      workplaceType: rules.workplaceType,
+      locationEligibility: rules.locationEligibility,
+      method: "rules",
+      confidence: rules.confidence,
+      rule: rules.rule,
+      classifierUsed: false,
+    };
+  } else {
+    const verdict = await classify({
+      title: input.title,
+      locations: input.locations,
+      descriptionText: stripTags(input.descriptionHtml.slice(0, 2048)),
+    });
+
+    if (!verdict || verdict.confidence < 0.4) {
+      // Classifier unavailable (cap, failure) or unsure — keep the rules'
+      // best guess, marked low-confidence.
+      outcome = {
+        workplaceType: rules.workplaceType,
+        locationEligibility: rules.locationEligibility,
+        method: "rules",
+        confidence: Math.min(rules.confidence, 0.4),
+        rule: `${rules.rule}+classifier_unavailable`,
+        classifierUsed: verdict !== null,
+      };
+    } else {
+      outcome = {
+        workplaceType: verdict.workplaceType,
+        locationEligibility: eligibilityFromVerdict(verdict, policy),
+        method: "classifier",
+        confidence: verdict.confidence,
+        rule: "classifier",
+        classifierUsed: true,
+      };
+    }
+  }
+
+  // Final precision-gated backstop against aggregator country-mislabels.
+  return applyNonUsTitleGuard(input, outcome, policy);
+}

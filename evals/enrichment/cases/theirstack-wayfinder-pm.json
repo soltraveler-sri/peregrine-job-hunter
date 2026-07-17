@@ -1,0 +1,18 @@
+{
+  "id": "theirstack-wayfinder-pm",
+  "strata": ["sub_senior_pm", "explicit_pm_years", "company_scale_startup"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/theirstack/search.json",
+    "adapter": "theirstack",
+    "titlePattern": "^Product Manager - MDM & IT$"
+  },
+  "company": {
+    "name": "Wayfinder Solutions Pvt ltd.",
+    "tier": "B",
+    "industryTags": ["consulting"],
+    "stage": "early",
+    "notes": "Captured company employee count: 6."
+  },
+  "expectedExtractions": { "minPmYearsRequired": 6, "companyScale": "startup" }
+}

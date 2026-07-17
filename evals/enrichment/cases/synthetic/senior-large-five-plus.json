@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "reason": "Committed captures lack a senior PM at a clearly large company with an explicit 5+ formal-PM-years bar.",
+  "posting": {
+    "title": "Senior Product Manager, Operations Platform",
+    "locations": ["Remote, US"],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "descriptionHtml": "<p>Lead workflow products for enterprise operations teams, with direct research, end-to-end roadmap ownership, and instrumentation.</p><p>Requires 5+ years of formal product management experience.</p>"
+  },
+  "company": {
+    "name": "Atlas Enterprise",
+    "tier": "A",
+    "industryTags": ["enterprise-software"],
+    "stage": "public",
+    "notes": "Public household-name software company with 12,000 employees."
+  }
+}

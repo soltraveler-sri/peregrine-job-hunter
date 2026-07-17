@@ -1,0 +1,15 @@
+{
+  "id": "synthetic-pm-ambiguous-location",
+  "strata": [
+    "ambiguous_location",
+    "must_not_hard_reject",
+    "strong_pm_fit",
+    "company_scale_midsize"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/pm-ambiguous-location.json",
+    "titlePattern": "^Product Manager, Service Operations$"
+  },
+  "expectedExtractions": { "minPmYearsRequired": 4, "companyScale": "midsize" }
+}

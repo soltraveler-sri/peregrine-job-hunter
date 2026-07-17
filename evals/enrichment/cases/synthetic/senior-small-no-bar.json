@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "reason": "Committed captures lack a clearly first/only senior product seat at a company under 20 employees.",
+  "posting": {
+    "title": "Senior Product Manager",
+    "locations": ["Remote, US"],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "descriptionHtml": "<p>Join as our first and only product manager, working directly with twelve teammates and existing logistics customers. Own discovery and delivery for dispatcher workflows. No fixed years requirement; we value evidence of product judgment and customer learning.</p>"
+  },
+  "company": {
+    "name": "Docklight",
+    "tier": "A",
+    "industryTags": ["logistics"],
+    "stage": "seed",
+    "notes": "Seed-stage company with 12 employees; this is the first product seat."
+  }
+}

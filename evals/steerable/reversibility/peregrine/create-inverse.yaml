@@ -1,0 +1,47 @@
+fixtureFormatVersion: "0.1.0"
+kind: "reversibility"
+id: "peregrine.undo.create-inverse"
+title: "Tracker create undo uses declared inverse"
+description: "Executes the real declaration through an in-memory executor and verifies its inverse handle."
+authoredBy: "issue-65"
+authoredDate: "2026-07-11"
+target:
+  integrationId: "peregrine"
+  registry:
+    id: "peregrine.registry"
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real Peregrine reversibility fixture."
+requirementRefs:
+  - SA-LED-070
+given:
+  executed:
+    scope: "single-action"
+    steps:
+      - stepId: "create"
+        actionId: "tracker.create_application"
+        params:
+          title: "PM"
+          company: "Acme"
+          status: "applied"
+        status: "succeeded"
+        reversibilityKind: "undoable"
+        undoMechanism: "declared_inverse"
+        undoHandleStatus: "available"
+    ledgerState:
+      surfaceId: "intercepts"
+      posturePreset: "creative-tool"
+  undoRequest:
+    scope: "single-step"
+    targetStepIds:
+      - create
+expected:
+  negativeCase: "none"
+  undoOutcome: "inverse-applied"
+  order:
+    - create
+  stepResults:
+    - stepId: "create"
+      result: "inverse-applied"

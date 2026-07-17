@@ -1,0 +1,69 @@
+import { config } from "dotenv";
+config({ path: [".env.local", ".env"] });
+
+// Maintenance op, not a live poll: neutralize Slack defensively. The pass caps
+// routing to digest (never instant), so no alert should fire regardless.
+delete process.env.SLACK_WEBHOOK_URL;
+
+/**
+ * Surface a newly-added/converted company's EXISTING open roles into the digest
+ * (DESIGN-V2 §5.6 companion). The freshness gate grounds a company's whole
+ * back-catalog on its first poll; this is the one-time, digest-only review of
+ * what's already open.
+ *
+ *   npm run surface:existing                       # dry run (sweep all active)
+ *   npm run surface:existing -- --apply            # write (all active companies)
+ *   npm run surface:existing -- --company=<id>     # scope to one company
+ *   npm run surface:existing -- --apply --company=<id>
+ */
+async function main() {
+  const argv = process.argv.slice(2);
+  const apply = argv.includes("--apply");
+  const companyArg = argv.find((a) => a.startsWith("--company="));
+  const companyId = companyArg ? companyArg.split("=")[1] : undefined;
+
+  const { surfaceExistingRoles } = await import("@/core/surface-existing");
+  const { getFilterPolicy } = await import("@/core/settings");
+  const { createEnrichmentHook } = await import("@/llm/enrichment-hook");
+  const { createClassifier } = await import("@/llm/classifier");
+  const { loadReadyProfile } = await import("@/llm/profile");
+
+  await loadReadyProfile();
+  const policy = await getFilterPolicy();
+  const now = new Date();
+
+  console.log("── Surface existing roles (DESIGN-V2 §5.6 companion) ───────────");
+  console.log(`mode:     ${apply ? "APPLY (writes + digest routing)" : "dry run (no writes)"}`);
+  console.log(`scope:    ${companyId ? `company ${companyId}` : "all active companies"}`);
+
+  const result = await surfaceExistingRoles({
+    policy,
+    enrich: await createEnrichmentHook(),
+    classify: createClassifier().classify,
+    now,
+    deadlineMs: Date.now() + 10 * 60_000,
+    companyId,
+    dryRun: !apply,
+  });
+
+  console.log("");
+  console.log(`stale candidates found:   ${result.staleCandidates}`);
+  console.log(`companies touched:        ${result.companiesTouched}`);
+  if (apply) {
+    console.log(`→ surfaced to DIGEST:     ${result.surfacedToDigest}`);
+    console.log(`→ scored below digestMin: ${result.scoredNone}`);
+    console.log(`→ re-filtered out:        ${result.reclassifiedOut} (title/location, not in-criteria)`);
+    console.log(`enrichments spent:        ${result.enrichmentsUsed}${result.stoppedOnCap ? " (STOPPED on cap reserve)" : ""}`);
+    console.log("\n✅ Surfaced roles route to the next digest (never instant).");
+  } else {
+    console.log(`→ would PASS to scoring:  ${result.surfacedToDigest}`);
+    console.log(`→ would re-filter out:    ${result.reclassifiedOut}`);
+    console.log("\nDry run only — re-run with `-- --apply` to score + route to digest.");
+  }
+  process.exit(0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

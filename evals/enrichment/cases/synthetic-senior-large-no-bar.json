@@ -1,0 +1,10 @@
+{
+  "id": "synthetic-senior-large-no-bar",
+  "strata": ["senior_pm_large", "no_stated_years", "company_scale_large"],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/senior-large-no-bar.json",
+    "titlePattern": "^Senior Product Manager, Workflow Automation$"
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" }
+}

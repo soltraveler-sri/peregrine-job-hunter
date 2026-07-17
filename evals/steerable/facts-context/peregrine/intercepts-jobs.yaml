@@ -1,0 +1,94 @@
+fixtureFormatVersion: "0.1.0"
+kind: "facts-context"
+id: "peregrine.context.intercepts-jobs"
+title: "Intercepts publishes exact bounded facts and queries jobs"
+description: "Pins the declared Intercepts fact keys and a bounded jobs.list_opportunities query without routing an utterance."
+authoredBy: "issue-65"
+authoredDate: "2026-07-11"
+target:
+  integrationId: "peregrine"
+  registry:
+    id: "peregrine.registry"
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real Peregrine facts-context fixture."
+requirementRefs:
+  - SA-CTX-020
+  - SA-CTX-040
+given:
+  surfaceId: "intercepts"
+  readToolCalls:
+    - id: "jobs.list_opportunities"
+      params:
+        route: "instant"
+        minScore: 7
+        limit: 5
+expected:
+  facts:
+    - id: "intercepts.facts"
+      values:
+        allowExtra: false
+        fields:
+          view.current:
+            kind: "exact"
+            value: "kanban"
+          layout.current:
+            kind: "exact"
+            value: "funnel"
+          counts.by_temperature:
+            kind: "exact"
+            value:
+              new: 2
+              alerted: 1
+              digested: 0
+              applied: 1
+              dismissed: 0
+              archived: 0
+          counts.by_funnel_stage:
+            kind: "exact"
+            value:
+              saved: 0
+              applied: 1
+              interviewing: 0
+              offer: 0
+              rejected: 0
+          counts.total_pipeline:
+            kind: "exact"
+            value: 4
+          counts.total_manual:
+            kind: "exact"
+            value: 1
+          opportunities.top:
+            kind: "exact"
+            value:
+              - id: "job_001"
+                title: "Product Manager"
+                company: "Acme"
+                score: 9
+          filters.active:
+            kind: exact
+            value:
+              status: []
+              route: []
+              query: null
+          poll.last_at:
+            kind: "exact"
+            value: null
+  readTools:
+    - id: "jobs.list_opportunities"
+      result:
+        allowExtra: false
+        fields:
+          opportunities:
+            kind: "exact"
+            value:
+              - id: "job_001"
+                title: "Product Manager"
+                company: "Acme"
+                score: 9
+                route: "instant"
+          limit:
+            kind: "exact"
+            value: 5

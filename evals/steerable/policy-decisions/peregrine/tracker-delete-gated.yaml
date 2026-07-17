@@ -1,0 +1,35 @@
+fixtureFormatVersion: "0.1.0"
+kind: "policy-decisions"
+id: "peregrine.policy.tracker-delete-gated"
+title: "Destructive tracker delete has gated suffix"
+description: "Pins the destructive snapshot policy boundary."
+authoredBy: "issue-65"
+authoredDate: "2026-07-11"
+target:
+  integrationId: "peregrine"
+  registry:
+    id: "peregrine.registry"
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real Peregrine policy fixture."
+requirementRefs:
+  - SA-POL-087
+given:
+  posturePreset: "creative-tool"
+  surfaceId: "intercepts"
+  proposed:
+    kind: "action"
+    steps:
+      - stepId: "delete"
+        actionId: "tracker.delete_application"
+        params:
+          id: "00000000-0000-4000-8000-000000000001"
+expected:
+  negativeCase: "none"
+  chainMode: "Gated suffix"
+  steps:
+    - stepId: "delete"
+      actionId: "tracker.delete_application"
+      resolvedMode: "Gated suffix"

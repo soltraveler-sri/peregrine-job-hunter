@@ -1,0 +1,18 @@
+{
+  "id": "ashby-notion-product-marketing",
+  "strata": ["adjacent_product_marketing", "explicit_non_pm_years", "company_scale_large"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/ashby/notion.json",
+    "adapter": "ashby",
+    "titlePattern": "^Enterprise Product Marketing, GTM$"
+  },
+  "company": {
+    "name": "Notion",
+    "tier": "A",
+    "industryTags": ["b2b-saas"],
+    "stage": "late",
+    "notes": "Established household-name collaboration software company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" }
+}

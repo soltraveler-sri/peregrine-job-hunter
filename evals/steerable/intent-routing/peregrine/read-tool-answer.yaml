@@ -1,0 +1,26 @@
+fixtureFormatVersion: "0.1.0"
+kind: intent-routing
+id: peregrine.routing.read-tool-answer
+title: Read example answers
+description: Declared read tool route.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: src/steerable/capabilities/meta
+sample:
+  isSample: false
+  note: Real fixture.
+requirementRefs:
+  - SA-DECL-107
+given:
+  surfaceId: intercepts
+  utterance: Show high-scoring instant jobs
+expected:
+  routeClass: answer
+  negativeCase: none
+  readTools:
+    - jobs.list_opportunities

@@ -1,0 +1,16 @@
+{
+  "id": "synthetic-strong-operations-pm",
+  "strata": [
+    "strong_pm_fit",
+    "sub_senior_pm",
+    "us_remote",
+    "explicit_pm_years",
+    "company_scale_midsize"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/strong-operations-pm.json",
+    "titlePattern": "^Product Manager, Field Operations$"
+  },
+  "expectedExtractions": { "minPmYearsRequired": 3, "companyScale": "midsize" }
+}

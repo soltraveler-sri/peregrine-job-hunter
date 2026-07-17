@@ -1,0 +1,19 @@
+{
+  "id": "lever-palantir-backend-london",
+  "strata": ["nonfit_engineering", "explicit_non_us", "company_scale_large"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/lever/palantir.json",
+    "adapter": "lever",
+    "titlePattern": "^Backend Software Engineer - Application Development$",
+    "locationPattern": "London"
+  },
+  "company": {
+    "name": "Palantir",
+    "tier": "A",
+    "industryTags": ["enterprise-software"],
+    "stage": "public",
+    "notes": "Public enterprise software company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" }
+}

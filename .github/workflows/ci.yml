@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Build-time validation requires a syntactically valid URL, but dynamic
+      # routes do not connect during build. CI never writes to a database.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/peregrine_ci
+      DASHBOARD_PASSWORD: ci-only-placeholder
+      CRON_SECRET: ci-only-placeholder
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npx vitest run
+      - run: npm run build
+
+      # Deliberately not CI gates: enrichment evals require a provider key and
+      # network; Steerable evals require an external protocol reference checkout.
+      # Vercel's Git integration remains the only deployment path.

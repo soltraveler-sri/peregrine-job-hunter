@@ -1,0 +1,72 @@
+fixtureFormatVersion: "0.1.0"
+kind: cross-surface
+id: peregrine.cross-surface.settings-timeout
+title: Settings timeout preserves prefix
+description: Destination never registers.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real fixture."
+requirementRefs:
+  - SA-EXEC-173
+given:
+  startSurfaceId: intercepts
+  chain:
+    - stepId: navigate
+      actionId: nav.open_surface
+      targetSurfaceId: intercepts
+      params:
+        surface: settings
+      requiresCapabilities: []
+      reversiblePrefix: true
+    - stepId: timezone
+      actionId: settings.set_timezone
+      targetSurfaceId: settings
+      params:
+        timezone: America/New_York
+      requiresCapabilities:
+        - settings.set_timezone
+      reversiblePrefix: true
+  registrationScenario:
+    targetSurfaceId: settings
+    timeoutMs: 5
+    userNavigation: none
+  policyContext:
+    undoAfterFailure: true
+expected:
+  negativeCase: timeout-failure
+  sequence:
+    - kind: navigate
+      stepId: navigate
+      actionId: nav.open_surface
+      surfaceId: settings
+    - kind: await-surface-registration
+      surfaceId: settings
+      timeoutMs: 5
+    - kind: await-capabilities
+      surfaceId: settings
+      capabilityIds:
+        - settings.set_timezone
+      timeoutMs: 5
+    - kind: fail-timeout
+      stepId: timezone
+      actionId: settings.set_timezone
+      surfaceId: settings
+      timeoutMs: 5
+    - kind: preserve-undo-prefix
+    - kind: stop-suffix
+  failure:
+    reasonCode: surface_readiness_timeout
+    messageContains:
+      - "did not become ready"
+  preservedUndoStepIds:
+    - navigate
+  notExecutedStepIds:
+    - timezone

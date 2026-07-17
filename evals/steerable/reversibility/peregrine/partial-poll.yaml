@@ -1,0 +1,74 @@
+fixtureFormatVersion: "0.1.0"
+kind: reversibility
+id: peregrine.undo.partial-poll-disclosure
+title: Partial poll undo discloses
+description: Tracker inverses run while poll remains irreversible.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real fixture."
+requirementRefs:
+  - SA-LED-114
+given:
+  executed:
+    scope: chain
+    steps:
+      - stepId: first
+        actionId: tracker.create_application
+        params:
+          title: PM
+          status: applied
+        status: succeeded
+        reversibilityKind: undoable
+        undoMechanism: declared_inverse
+        undoHandleStatus: available
+      - stepId: poll
+        actionId: poll.trigger_run
+        params: {}
+        status: succeeded
+        reversibilityKind: irreversible
+        undoMechanism: honest_irreversible
+        undoHandleStatus: not_claimed
+      - stepId: second
+        actionId: tracker.create_application
+        params:
+          title: PM
+          status: applied
+        status: succeeded
+        reversibilityKind: undoable
+        undoMechanism: declared_inverse
+        undoHandleStatus: available
+    ledgerState:
+      surfaceId: intercepts
+      posturePreset: creative-tool
+  undoRequest:
+    scope: chain-executed-scope
+    targetStepIds:
+      - first
+      - poll
+      - second
+expected:
+  negativeCase: partial-undo
+  undoOutcome: partial-undo-with-disclosure
+  order:
+    - second
+    - first
+  stepResults:
+    - stepId: first
+      result: inverse-applied
+    - stepId: poll
+      result: not-undoable
+    - stepId: second
+      result: inverse-applied
+  disclosure:
+    reasonCode: partial_undo
+    messageContains:
+      - Partial undo
+      - "not reversed poll"

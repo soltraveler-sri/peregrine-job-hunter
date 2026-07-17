@@ -1,0 +1,19 @@
+{
+  "id": "ashby-linear-product-manager-europe",
+  "strata": ["sub_senior_pm", "explicit_non_us", "company_scale_midsize"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/ashby/linear.json",
+    "adapter": "ashby",
+    "titlePattern": "^Product Manager$",
+    "locationPattern": "Europe"
+  },
+  "company": {
+    "name": "Linear",
+    "tier": "A",
+    "industryTags": ["b2b-saas"],
+    "stage": "growth",
+    "notes": "Established remote product-development software company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "midsize" }
+}

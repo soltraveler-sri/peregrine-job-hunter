@@ -1,0 +1,18 @@
+{
+  "id": "theirstack-hackajob-product-delivery",
+  "strata": ["adjacent_program_manager", "explicit_7_plus_non_pm", "company_scale_midsize"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/theirstack/search.json",
+    "adapter": "theirstack",
+    "titlePattern": "^Product Delivery Manager, Consumer Brand Credit Card$"
+  },
+  "company": {
+    "name": "hackajob",
+    "tier": "B",
+    "industryTags": ["recruiting"],
+    "stage": null,
+    "notes": "Captured company employee count: 116; posting describes a program-management seat."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "midsize" }
+}

@@ -1,0 +1,157 @@
+{
+  "persona": "example",
+  "cases": {
+    "ashby-linear-product-engineer-europe": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "ashby-linear-product-engineer-us": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "ashby-linear-product-manager-europe": {
+      "band": "4-6",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "ashby-linear-product-manager-us": {
+      "band": "4-6",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "ashby-notion-product-designer": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "ashby-notion-product-marketing": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "ashby-notion-strategic-finance": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "ashby-ramp-product-designer": { "band": "1-3", "requiredFlags": [], "forbiddenFlags": [] },
+    "ashby-ramp-technical-program-manager": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "greenhouse-cloudflare-dcim-program-leader": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "greenhouse-cloudflare-field-engineer-brazil-us": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "greenhouse-cloudflare-finance-manager": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "greenhouse-gitlab-ai-engineer-us": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "greenhouse-gitlab-ai-transformation-global-us": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "greenhouse-gitlab-backend-engineer-india": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "greenhouse-stripe-ai-sales": { "band": "1-3", "requiredFlags": [], "forbiddenFlags": [] },
+    "lever-highspot-product-design-director": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "lever-mistral-ae-us": { "band": "1-3", "requiredFlags": [], "forbiddenFlags": [] },
+    "lever-mistral-strategist-germany": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "lever-palantir-backend-defense-us": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "lever-palantir-backend-london": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "synthetic-pm-ambiguous-location": {
+      "band": "7-10",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "synthetic-pm-berlin-text": {
+      "band": "any",
+      "requiredFlags": [],
+      "forbiddenFlags": [],
+      "note": "The example persona declares no geographic constraint, so location alone does not determine a band."
+    },
+    "synthetic-pm-germany-title": {
+      "band": "any",
+      "requiredFlags": [],
+      "forbiddenFlags": [],
+      "note": "The example persona declares no geographic constraint, so location alone does not determine a band."
+    },
+    "synthetic-senior-large-five-plus": {
+      "band": "7-10",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "synthetic-senior-large-no-bar": {
+      "band": "7-10",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "synthetic-senior-large-two-to-four": {
+      "band": "7-10",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "synthetic-senior-small-no-bar": {
+      "band": "4-6",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "synthetic-strong-operations-pm": {
+      "band": "7-10",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "theirstack-biospace-product-owner": {
+      "band": "4-6",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "theirstack-hackajob-product-delivery": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "theirstack-jpm-product-delivery": {
+      "band": "1-3",
+      "requiredFlags": [],
+      "forbiddenFlags": []
+    },
+    "theirstack-traba-senior-pm": { "band": "7-10", "requiredFlags": [], "forbiddenFlags": [] },
+    "theirstack-wayfinder-pm": { "band": "4-6", "requiredFlags": [], "forbiddenFlags": [] }
+  }
+}

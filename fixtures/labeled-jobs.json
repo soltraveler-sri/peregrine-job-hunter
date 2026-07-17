@@ -1,0 +1,376 @@
+[
+  {
+    "ats": "greenhouse",
+    "slug": "stripe",
+    "jobId": "7964697",
+    "note": "SF office + bare US tag - explicit illustrative state is eligible",
+    "expect": {
+      "eligibility": "eligible"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "stripe",
+    "jobId": "7993151",
+    "note": "US-Remote in location string",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "stripe",
+    "jobId": "7789539",
+    "note": "Japan",
+    "expect": {
+      "eligibility": "ineligible"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "stripe",
+    "jobId": "7607568",
+    "note": "London + United Kingdom Locations office",
+    "expect": {
+      "eligibility": "ineligible"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "stripe",
+    "jobId": "7893199",
+    "note": "Singapore",
+    "expect": {
+      "eligibility": "ineligible"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "gitlab",
+    "jobId": "8565469002",
+    "note": "Remote, US",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "gitlab",
+    "jobId": "8503792002",
+    "note": "Remote, Italy",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "gitlab",
+    "jobId": "8532272002",
+    "note": "Remote, North America",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "gitlab",
+    "jobId": "8532274002",
+    "note": "Remote EMEA/Germany/Ireland/UK/Netherlands",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "gitlab",
+    "jobId": "8548105002",
+    "note": "multi: Canada/Ireland/UK/US - best is Remote US",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "cloudflare",
+    "jobId": "6557318",
+    "note": "Hybrid modifier + unlisted Austin TX office",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "cloudflare",
+    "jobId": "7456389",
+    "note": "Hybrid + [Austin TX, Denver CO, SF CA, Seattle WA] - configured CA wins",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "cloudflare",
+    "jobId": "7729700",
+    "note": "In-Office modifier + Singapore",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "onsite"
+    }
+  },
+  {
+    "ats": "greenhouse",
+    "slug": "cloudflare",
+    "jobId": "7358456",
+    "note": "Hybrid modifier + Remote India",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "palantir",
+    "jobId": "fe2a8c69-49b7-405f-816c-a6c6f894399a",
+    "note": "NYC hybrid - configured soft state",
+    "expect": {
+      "eligibility": "soft",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "palantir",
+    "jobId": "0bbfd4f4-41ff-4ec6-b73f-5200efd5d4d3",
+    "note": "Palo Alto CA",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "palantir",
+    "jobId": "a5fdd5ec-d1f3-4837-83af-161b003931dd",
+    "note": "Washington D.C. - must resolve DC not WA",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "palantir",
+    "jobId": "205c3184-4272-41a9-a1e2-5352d4d00910",
+    "note": "London GB",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "mistral",
+    "jobId": "7894fd8a-ffc9-4c89-87f0-f8a7b695cf01",
+    "note": "Paris + country FR",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "onsite"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "mistral",
+    "jobId": "618c9763-cb22-4343-baca-cf1cf6b05f5c",
+    "note": "Palo Alto via city table + country US",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "mistral",
+    "jobId": "ed08b81f-9c52-4f86-addd-c4c06f3b114a",
+    "note": "NYC hybrid",
+    "expect": {
+      "eligibility": "soft",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "highspot",
+    "jobId": "c02be6b2-d4b2-43e6-a5a6-7b3264f8be8b",
+    "note": "Seattle via city table -> unlisted state",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "lever",
+    "slug": "highspot",
+    "jobId": "2fd96cd9-e680-464f-afa9-6c6f47a366e9",
+    "note": "India - Hyderabad",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "ashby",
+    "slug": "ramp",
+    "jobId": "34413f8d-26bf-4bbc-8ade-eb309a0e2245",
+    "note": "NY HQ + Remote (US) secondary - best wins",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "ashby",
+    "slug": "ramp",
+    "jobId": "1db75064-e38c-4b21-8310-21471943d0be",
+    "note": "NY HQ only, Hybrid",
+    "expect": {
+      "eligibility": "soft",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "ashby",
+    "slug": "ramp",
+    "jobId": "b9568fb8-a47e-4738-87fb-a6d88c3a505f",
+    "note": "Remote (US or Canada) - US signal wins",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "ashby",
+    "slug": "linear",
+    "jobId": "cd5ae036-0223-427a-b038-ba16ef9dcb32",
+    "note": "North America remote",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "ashby",
+    "slug": "linear",
+    "jobId": "d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+    "note": "Europe remote",
+    "expect": {
+      "eligibility": "ineligible",
+      "workplaceType": "remote"
+    }
+  },
+  {
+    "ats": "ashby",
+    "slug": "notion",
+    "jobId": "6ad34426-b980-436b-80c4-3634c00094ad",
+    "note": "Dublin, Ireland, no structured wp",
+    "expect": {
+      "eligibility": "ineligible"
+    }
+  },
+  {
+    "ats": "ashby",
+    "slug": "notion",
+    "jobId": "d177d052-ef57-4900-acf2-d58e9eded620",
+    "note": "SF + NY - eligible CA beats soft NY",
+    "expect": {
+      "eligibility": "eligible",
+      "workplaceType": "hybrid"
+    }
+  },
+  {
+    "ats": "ashby",
+    "slug": "notion",
+    "jobId": "92601e94-66c8-46ef-b949-da1547a5caa8",
+    "note": "Singapore",
+    "expect": {
+      "eligibility": "ineligible"
+    }
+  },
+  {
+    "ats": "breezy",
+    "slug": "cal-com",
+    "jobId": "f52be37e4d63",
+    "note": "is_remote United States -> remote-US eligible",
+    "expect": { "eligibility": "eligible", "workplaceType": "remote" }
+  },
+  {
+    "ats": "breezy",
+    "slug": "census",
+    "jobId": "35a0baf7d94101",
+    "note": "remote United Kingdom -> non-US ineligible",
+    "expect": { "eligibility": "ineligible", "workplaceType": "remote" }
+  },
+  {
+    "ats": "breezy",
+    "slug": "census",
+    "jobId": "e62ece86919801",
+    "note": "remote Greece -> non-US ineligible",
+    "expect": { "eligibility": "ineligible" }
+  },
+  {
+    "ats": "smartrecruiters",
+    "slug": "visa",
+    "jobId": "744000129971988",
+    "note": "Bengaluru, India -> non-US ineligible",
+    "expect": { "eligibility": "ineligible" }
+  },
+  {
+    "ats": "smartrecruiters",
+    "slug": "visa",
+    "jobId": "744000122509268",
+    "note": "Austin, TX hybrid -> unlisted state",
+    "expect": { "eligibility": "ineligible", "workplaceType": "hybrid" }
+  },
+  {
+    "ats": "smartrecruiters",
+    "slug": "visa",
+    "jobId": "744000122273376",
+    "note": "Bellevue, WA -> unlisted state",
+    "expect": { "eligibility": "ineligible" }
+  },
+  {
+    "ats": "smartrecruiters",
+    "slug": "visa",
+    "jobId": "744000118933226",
+    "note": "Foster City, CA -> configured eligible state",
+    "expect": { "eligibility": "eligible" }
+  },
+  {
+    "ats": "smartrecruiters",
+    "slug": "westerndigital",
+    "jobId": "744000131990265",
+    "note": "San Jose, CA hybrid -> configured eligible state",
+    "expect": { "eligibility": "eligible", "workplaceType": "hybrid" }
+  },
+  {
+    "ats": "smartrecruiters",
+    "slug": "westerndigital",
+    "jobId": "744000131881550",
+    "note": "Fujisawa, Japan -> non-US ineligible",
+    "expect": { "eligibility": "ineligible" }
+  },
+  {
+    "ats": "smartrecruiters",
+    "slug": "westerndigital",
+    "jobId": "744000131891552",
+    "note": "Amphoe Si Maha Phot, Thailand - rules cannot resolve -> classifier needed",
+    "expect": { "classifierNeeded": true }
+  }
+]

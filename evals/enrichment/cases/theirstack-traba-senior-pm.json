@@ -1,0 +1,18 @@
+{
+  "id": "theirstack-traba-senior-pm",
+  "strata": ["senior_pm", "operations_workflow", "explicit_pm_years", "company_scale_midsize"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/theirstack/search.json",
+    "adapter": "theirstack",
+    "titlePattern": "^Senior Product Manager \\(Marketplace\\)$"
+  },
+  "company": {
+    "name": "Traba",
+    "tier": "A",
+    "industryTags": ["workforce", "logistics"],
+    "stage": "growth",
+    "notes": "Captured company employee count: 395."
+  },
+  "expectedExtractions": { "minPmYearsRequired": 5, "companyScale": "midsize" }
+}

@@ -1,0 +1,45 @@
+fixtureFormatVersion: "0.1.0"
+kind: "reversibility"
+id: "peregrine.undo.delete-snapshot"
+title: "Tracker delete restores runtime snapshot"
+description: "The destructive delete declaration captures tracker state before mutation and restores it through the core snapshot handle."
+authoredBy: "issue-65"
+authoredDate: "2026-07-11"
+target:
+  integrationId: "peregrine"
+  registry:
+    id: "peregrine.registry"
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real Peregrine reversibility fixture."
+requirementRefs:
+  - SA-LED-082
+given:
+  executed:
+    scope: "single-action"
+    steps:
+      - stepId: "delete"
+        actionId: "tracker.delete_application"
+        params:
+          id: "00000000-0000-4000-8000-000000000001"
+        status: "succeeded"
+        reversibilityKind: "snapshot"
+        undoMechanism: "runtime_snapshot"
+        undoHandleStatus: "available"
+    ledgerState:
+      surfaceId: "intercepts"
+      posturePreset: "creative-tool"
+  undoRequest:
+    scope: "single-step"
+    targetStepIds:
+      - delete
+expected:
+  negativeCase: "none"
+  undoOutcome: "snapshot-restored"
+  order:
+    - delete
+  stepResults:
+    - stepId: "delete"
+      result: "snapshot-restored"

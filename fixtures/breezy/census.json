@@ -1,0 +1,843 @@
+[
+ {
+  "id": "e5566ce4c83001",
+  "friendly_id": "e5566ce4c83001-census-future-career-opportunities",
+  "name": "Census Future Career Opportunities",
+  "url": "https://census.breezy.hr/p/e5566ce4c83001-census-future-career-opportunities",
+  "published_date": "2026-05-12T09:29:44.887Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Greece",
+    "id": "GR"
+   },
+   "primary": true,
+   "is_remote": true,
+   "remote_details": {
+    "value": "remote",
+    "label": "Fully remote, no location restrictions"
+   },
+   "name": "Greece",
+   "id": "391e76ffd8f3"
+  },
+  "department": null,
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "primary": true,
+    "is_remote": true,
+    "remote_details": {
+     "value": "remote",
+     "label": "Fully remote, no location restrictions"
+    },
+    "name": "Greece",
+    "id": "391e76ffd8f3"
+   }
+  ]
+ },
+ {
+  "id": "d597c030d5db01",
+  "friendly_id": "d597c030d5db01-commercial-sales-specialist",
+  "name": "Commercial Sales Specialist",
+  "url": "https://census.breezy.hr/p/d597c030d5db01-commercial-sales-specialist",
+  "published_date": "2026-05-27T08:32:19.937Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Greece",
+    "id": "GR"
+   },
+   "city": "Athens",
+   "primary": true,
+   "is_remote": false,
+   "name": "Athens, GR"
+  },
+  "department": null,
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "city": "Athens",
+    "primary": true,
+    "is_remote": false,
+    "name": "Athens, GR",
+    "id": "7eae1fabdb8f"
+   }
+  ]
+ },
+ {
+  "id": "36fde54dfc0901",
+  "friendly_id": "36fde54dfc0901-internship-vulnerability-researcher",
+  "name": "Internship Vulnerability Researcher",
+  "url": "https://census.breezy.hr/p/36fde54dfc0901-internship-vulnerability-researcher",
+  "published_date": "2026-05-15T14:17:07.365Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Greece",
+    "id": "GR"
+   },
+   "is_remote": true,
+   "name": "Thessaloniki, GR",
+   "city": "Thessaloniki",
+   "primary": true,
+   "id": "ac58d30c44ca",
+   "remote_details": {
+    "value": "remote",
+    "label": "Fully remote, no location restrictions"
+   }
+  },
+  "department": "Research",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "is_remote": true,
+    "name": "Thessaloniki, GR",
+    "city": "Thessaloniki",
+    "primary": true,
+    "id": "ac58d30c44ca",
+    "remote_details": {
+     "value": "remote",
+     "label": "Fully remote, no location restrictions"
+    }
+   }
+  ]
+ },
+ {
+  "id": "bbbbb1ad8f2e01",
+  "friendly_id": "bbbbb1ad8f2e01-offensive-security-developer-organization-security-internship",
+  "name": "Offensive Security Developer - Organization Security Internship",
+  "url": "https://census.breezy.hr/p/bbbbb1ad8f2e01-offensive-security-developer-organization-security-internship",
+  "published_date": "2026-04-20T13:09:23.502Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Greece",
+    "id": "GR"
+   },
+   "city": "Athens",
+   "primary": true,
+   "is_remote": false,
+   "name": "Athens, GR",
+   "id": "cf2e6ab13171"
+  },
+  "department": "Tiger Team",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "city": "Athens",
+    "primary": true,
+    "is_remote": false,
+    "name": "Athens, GR",
+    "id": "cf2e6ab13171"
+   }
+  ]
+ },
+ {
+  "id": "e62ece86919801",
+  "friendly_id": "e62ece86919801-product-security-consultant-remote",
+  "name": "Product Security Consultant - Remote",
+  "url": "https://census.breezy.hr/p/e62ece86919801-product-security-consultant-remote",
+  "published_date": "2026-06-04T08:07:36.418Z",
+  "type": {
+   "id": "contract",
+   "name": "Contract"
+  },
+  "location": {
+   "country": {
+    "name": "Greece",
+    "id": "GR"
+   },
+   "primary": true,
+   "is_remote": true,
+   "remote_details": {
+    "value": "remote",
+    "label": "Fully remote, no location restrictions"
+   },
+   "name": "Greece",
+   "id": "9fc9a6e463e6"
+  },
+  "department": null,
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "primary": true,
+    "is_remote": true,
+    "remote_details": {
+     "value": "remote",
+     "label": "Fully remote, no location restrictions"
+    },
+    "name": "Greece",
+    "id": "9fc9a6e463e6"
+   }
+  ]
+ },
+ {
+  "id": "35a0baf7d94101",
+  "friendly_id": "35a0baf7d94101-senior-cloud-security-architect-uk-nationals-only",
+  "name": "Senior Cloud Security Architect  (UK Nationals Only)",
+  "url": "https://census.breezy.hr/p/35a0baf7d94101-senior-cloud-security-architect-uk-nationals-only",
+  "published_date": "2026-04-20T13:09:24.583Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United Kingdom",
+    "id": "GB"
+   },
+   "primary": true,
+   "is_remote": true,
+   "remote_details": {
+    "value": "remote-location",
+    "label": "Fully remote, within chosen location(s)"
+   },
+   "name": "United Kingdom"
+  },
+  "department": "Product Security Professional Services",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "United Kingdom",
+     "id": "GB"
+    },
+    "primary": true,
+    "is_remote": true,
+    "remote_details": {
+     "value": "remote-location",
+     "label": "Fully remote, within chosen location(s)"
+    },
+    "name": "United Kingdom",
+    "id": "3475108a51ee"
+   }
+  ]
+ },
+ {
+  "id": "a9ce82b0d86201",
+  "friendly_id": "a9ce82b0d86201-senior-devops-engineer",
+  "name": "Senior DevOps Engineer",
+  "url": "https://census.breezy.hr/p/a9ce82b0d86201-senior-devops-engineer",
+  "published_date": "2026-05-12T09:29:48.942Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United Arab Emirates",
+    "id": "AE"
+   },
+   "city": "Abu Dhabi",
+   "primary": true,
+   "is_remote": false,
+   "name": "Abu Dhabi, AE",
+   "id": "a1a5fad023cd"
+  },
+  "department": "Engineering",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "United Arab Emirates",
+     "id": "AE"
+    },
+    "city": "Abu Dhabi",
+    "primary": true,
+    "is_remote": false,
+    "name": "Abu Dhabi, AE",
+    "id": "a1a5fad023cd"
+   },
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "city": "Athens",
+    "primary": false,
+    "is_remote": false,
+    "name": "Athens, GR",
+    "id": "100782d20670"
+   },
+   {
+    "country": {
+     "id": "worldwide",
+     "name": "Worldwide"
+    },
+    "is_remote": false,
+    "city": "Remote",
+    "primary": false,
+    "name": "Remote",
+    "id": "36b80449f14f"
+   }
+  ]
+ },
+ {
+  "id": "0791e7a6630c01",
+  "friendly_id": "0791e7a6630c01-senior-embedded-systems-security-engineer",
+  "name": "Senior Embedded Systems Security Engineer",
+  "url": "https://census.breezy.hr/p/0791e7a6630c01-senior-embedded-systems-security-engineer",
+  "published_date": "2026-06-04T08:07:40.708Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United Arab Emirates",
+    "id": "AE"
+   },
+   "name": "Abu Dhabi, AE",
+   "city": "Abu Dhabi",
+   "primary": true
+  },
+  "department": "Engineering",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "United Arab Emirates",
+     "id": "AE"
+    },
+    "name": "Abu Dhabi, AE",
+    "city": "Abu Dhabi",
+    "primary": true,
+    "id": "3e1cbc6cabf1"
+   }
+  ]
+ },
+ {
+  "id": "a783f37fd17301",
+  "friendly_id": "a783f37fd17301-technical-lead-application-security-uk-nationals-only",
+  "name": "Technical Lead - Application Security (UK Nationals Only)",
+  "url": "https://census.breezy.hr/p/a783f37fd17301-technical-lead-application-security-uk-nationals-only",
+  "published_date": "2026-04-20T13:09:25.314Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United Kingdom",
+    "id": "GB"
+   },
+   "primary": true,
+   "is_remote": true,
+   "remote_details": {
+    "value": "remote-location",
+    "label": "Fully remote, within chosen location(s)"
+   },
+   "name": "United Kingdom",
+   "id": "8a0ccd920c87"
+  },
+  "department": "Engineering",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "United Kingdom",
+     "id": "GB"
+    },
+    "primary": true,
+    "is_remote": true,
+    "remote_details": {
+     "value": "remote-location",
+     "label": "Fully remote, within chosen location(s)"
+    },
+    "name": "United Kingdom",
+    "id": "8a0ccd920c87"
+   }
+  ]
+ },
+ {
+  "id": "368ad24a71e801",
+  "friendly_id": "368ad24a71e801-technical-project-manager-application-security",
+  "name": "Technical Project Manager - Application Security",
+  "url": "https://census.breezy.hr/p/368ad24a71e801-technical-project-manager-application-security",
+  "published_date": "2026-04-20T13:09:25.999Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United Arab Emirates",
+    "id": "AE"
+   },
+   "name": "Abu Dhabi, AE",
+   "city": "Abu Dhabi",
+   "primary": true
+  },
+  "department": "Engineering",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "United Arab Emirates",
+     "id": "AE"
+    },
+    "name": "Abu Dhabi, AE",
+    "city": "Abu Dhabi",
+    "primary": true,
+    "id": "54c0da34a59d"
+   }
+  ]
+ },
+ {
+  "id": "05c93e26908b01",
+  "friendly_id": "05c93e26908b01-technical-project-manager-application-security",
+  "name": "Technical Project Manager - Application Security",
+  "url": "https://census.breezy.hr/p/05c93e26908b01-technical-project-manager-application-security",
+  "published_date": "2026-05-12T09:29:34.823Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "id": "worldwide",
+    "name": "Worldwide"
+   },
+   "is_remote": true,
+   "primary": true,
+   "remote_details": {
+    "value": "remote",
+    "label": "Fully remote, no location restrictions"
+   },
+   "name": "Worldwide"
+  },
+  "department": "Engineering",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "id": "worldwide",
+     "name": "Worldwide"
+    },
+    "is_remote": true,
+    "primary": true,
+    "remote_details": {
+     "value": "remote",
+     "label": "Fully remote, no location restrictions"
+    },
+    "name": "Worldwide",
+    "id": "cb7de451b81f"
+   }
+  ]
+ },
+ {
+  "id": "8502d48898f101",
+  "friendly_id": "8502d48898f101-technical-project-manager-application-security-uk-nationals-only",
+  "name": "Technical Project Manager - Application Security (UK Nationals Only)",
+  "url": "https://census.breezy.hr/p/8502d48898f101-technical-project-manager-application-security-uk-nationals-only",
+  "published_date": "2026-04-20T13:09:26.659Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United Kingdom",
+    "id": "GB"
+   },
+   "primary": true,
+   "is_remote": true,
+   "remote_details": {
+    "value": "remote-location",
+    "label": "Fully remote, within chosen location(s)"
+   },
+   "name": "United Kingdom",
+   "id": "f74d4c72770f"
+  },
+  "department": "Engineering",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "United Kingdom",
+     "id": "GB"
+    },
+    "primary": true,
+    "is_remote": true,
+    "remote_details": {
+     "value": "remote-location",
+     "label": "Fully remote, within chosen location(s)"
+    },
+    "name": "United Kingdom",
+    "id": "f74d4c72770f"
+   }
+  ]
+ },
+ {
+  "id": "7288158034b801",
+  "friendly_id": "7288158034b801-vulnerability-researcher",
+  "name": "Vulnerability Researcher",
+  "url": "https://census.breezy.hr/p/7288158034b801-vulnerability-researcher",
+  "published_date": "2026-05-15T14:17:05.273Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Greece",
+    "id": "GR"
+   },
+   "city": "Thessaloniki",
+   "is_remote": true,
+   "name": "Thessaloniki, GR",
+   "primary": true,
+   "id": "6649bf19e947",
+   "remote_details": {
+    "value": "remote",
+    "label": "Fully remote, no location restrictions"
+   }
+  },
+  "department": "Research",
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "city": "Thessaloniki",
+    "is_remote": true,
+    "name": "Thessaloniki, GR",
+    "primary": true,
+    "id": "6649bf19e947",
+    "remote_details": {
+     "value": "remote",
+     "label": "Fully remote, no location restrictions"
+    }
+   }
+  ]
+ },
+ {
+  "id": "f83a18a9a11701",
+  "friendly_id": "f83a18a9a11701-census-cybersecurity-engineering-internship-program-learn-hack--secure-athens",
+  "name": "\ud83d\ude80 CENSUS Cybersecurity Engineering Internship Program: Learn. Hack. Secure! Athens",
+  "url": "https://census.breezy.hr/p/f83a18a9a11701-census-cybersecurity-engineering-internship-program-learn-hack--secure-athens",
+  "published_date": "2026-05-27T08:32:25.291Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Greece",
+    "id": "GR"
+   },
+   "city": "Athens",
+   "primary": true,
+   "is_remote": true,
+   "remote_details": {
+    "value": "hybrid",
+    "label": "Hybrid (Some remote, some in person)"
+   },
+   "streetAddress": {
+    "location": "Leof. Andrea Siggrou, Athina, Greece",
+    "components": [
+     {
+      "long_name": "Leoforos Andrea Siggrou",
+      "short_name": "Leof. Andrea Siggrou",
+      "types": [
+       "route"
+      ]
+     },
+     {
+      "long_name": "Athina",
+      "short_name": "Athina",
+      "types": [
+       "locality",
+       "political"
+      ]
+     },
+     {
+      "long_name": "Kentrikos Tomeas Athinon",
+      "short_name": "Kentrikos Tomeas Athinon",
+      "types": [
+       "administrative_area_level_3",
+       "political"
+      ]
+     },
+     {
+      "long_name": "Greece",
+      "short_name": "GR",
+      "types": [
+       "country",
+       "political"
+      ]
+     }
+    ]
+   },
+   "name": "Athens, GR",
+   "id": "17502ef17c31"
+  },
+  "department": null,
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "city": "Athens",
+    "primary": true,
+    "is_remote": true,
+    "remote_details": {
+     "value": "hybrid",
+     "label": "Hybrid (Some remote, some in person)"
+    },
+    "streetAddress": {
+     "location": "Leof. Andrea Siggrou, Athina, Greece",
+     "components": [
+      {
+       "long_name": "Leoforos Andrea Siggrou",
+       "short_name": "Leof. Andrea Siggrou",
+       "types": [
+        "route"
+       ]
+      },
+      {
+       "long_name": "Athina",
+       "short_name": "Athina",
+       "types": [
+        "locality",
+        "political"
+       ]
+      },
+      {
+       "long_name": "Kentrikos Tomeas Athinon",
+       "short_name": "Kentrikos Tomeas Athinon",
+       "types": [
+        "administrative_area_level_3",
+        "political"
+       ]
+      },
+      {
+       "long_name": "Greece",
+       "short_name": "GR",
+       "types": [
+        "country",
+        "political"
+       ]
+      }
+     ]
+    },
+    "name": "Athens, GR",
+    "id": "17502ef17c31"
+   }
+  ]
+ },
+ {
+  "id": "69fd395267c001",
+  "friendly_id": "69fd395267c001-census-cybersecurity-engineering-internship-program-learn-hack--secure-thessaloniki",
+  "name": "\ud83d\ude80 CENSUS Cybersecurity Engineering Internship Program: Learn. Hack. Secure! Thessaloniki",
+  "url": "https://census.breezy.hr/p/69fd395267c001-census-cybersecurity-engineering-internship-program-learn-hack--secure-thessaloniki",
+  "published_date": "2026-06-11T07:29:31.191Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Greece",
+    "id": "GR"
+   },
+   "city": "Thessaloniki",
+   "primary": true,
+   "is_remote": false,
+   "name": "Thessaloniki, GR",
+   "id": "a8c8d8178f52"
+  },
+  "department": null,
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Greece",
+     "id": "GR"
+    },
+    "city": "Thessaloniki",
+    "primary": true,
+    "is_remote": false,
+    "name": "Thessaloniki, GR",
+    "id": "a8c8d8178f52"
+   }
+  ]
+ },
+ {
+  "id": "2b9c83e0855601",
+  "friendly_id": "2b9c83e0855601-census-uae-cybersecurity-engineering-internship-program-learn-hack--secure-uae",
+  "name": "\ud83d\ude80 CENSUS UAE Cybersecurity Engineering Internship Program: Learn. Hack. Secure! UAE",
+  "url": "https://census.breezy.hr/p/2b9c83e0855601-census-uae-cybersecurity-engineering-internship-program-learn-hack--secure-uae",
+  "published_date": "2026-05-27T08:32:22.615Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "United Arab Emirates",
+    "id": "AE"
+   },
+   "city": "Abu Dhabi",
+   "primary": true,
+   "is_remote": true,
+   "remote_details": {
+    "value": "hybrid",
+    "label": "Hybrid (Some remote, some in person)"
+   },
+   "name": "Abu Dhabi, AE",
+   "id": "850505943d45"
+  },
+  "department": null,
+  "salary": "",
+  "company": {
+   "name": "CENSUS SA",
+   "logo_url": "https://gallery-cdn.breezy.hr/6b0b7052-890d-4d66-86f1-e020e96b690d/census_logo_572 px.jpg",
+   "friendly_id": "census",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "United Arab Emirates",
+     "id": "AE"
+    },
+    "city": "Abu Dhabi",
+    "primary": true,
+    "is_remote": true,
+    "remote_details": {
+     "value": "hybrid",
+     "label": "Hybrid (Some remote, some in person)"
+    },
+    "name": "Abu Dhabi, AE",
+    "id": "850505943d45"
+   }
+  ]
+ }
+]

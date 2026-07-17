@@ -1,0 +1,36 @@
+fixtureFormatVersion: "0.1.0"
+kind: "policy-decisions"
+id: "peregrine.policy.poll-quota-gated"
+title: "Poll quota floor requires gated suffix"
+description: "Pins the quota effect floor for the honestly irreversible poll action."
+authoredBy: "issue-65"
+authoredDate: "2026-07-11"
+target:
+  integrationId: "peregrine"
+  registry:
+    id: "peregrine.registry"
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real Peregrine policy fixture."
+requirementRefs:
+  - SA-POL-094
+given:
+  posturePreset: "creative-tool"
+  surfaceId: "watchlist"
+  proposed:
+    kind: "action"
+    steps:
+      - stepId: "poll"
+        actionId: "poll.trigger_run"
+        params: {}
+expected:
+  negativeCase: "none"
+  chainMode: "Gated suffix"
+  steps:
+    - stepId: "poll"
+      actionId: "poll.trigger_run"
+      resolvedMode: "Gated suffix"
+      reasonCodes:
+        - effect_floor_creative_tool_cost_quota

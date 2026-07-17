@@ -1,0 +1,18 @@
+{
+  "id": "greenhouse-gitlab-ai-engineer-us",
+  "strata": ["nonfit_engineering", "us_remote", "company_scale_large"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/greenhouse/gitlab.json",
+    "adapter": "greenhouse",
+    "titlePattern": "^AI Engineer$"
+  },
+  "company": {
+    "name": "GitLab",
+    "tier": "A",
+    "industryTags": ["developer-tools"],
+    "stage": "public",
+    "notes": "Public global software company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "ashby-linear-product-engineer-us",
+  "strata": ["nonfit_engineering", "product_title_trap", "us_remote", "company_scale_midsize"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/ashby/linear.json",
+    "adapter": "ashby",
+    "titlePattern": "^Product Engineer$",
+    "locationPattern": "North America"
+  },
+  "company": {
+    "name": "Linear",
+    "tier": "A",
+    "industryTags": ["b2b-saas"],
+    "stage": "growth",
+    "notes": "Established remote product-development software company."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "midsize" }
+}

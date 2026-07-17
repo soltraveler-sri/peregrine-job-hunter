@@ -1,0 +1,59 @@
+fixtureFormatVersion: "0.1.0"
+kind: reversibility
+id: peregrine.undo.undo-all-reverse
+title: Undo all reverses creates
+description: Headline jobs chain undo ordering.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real fixture."
+requirementRefs:
+  - SA-LED-112
+given:
+  executed:
+    scope: chain
+    steps:
+      - stepId: acme
+        actionId: tracker.create_application
+        params:
+          title: PM
+          status: applied
+        status: succeeded
+        reversibilityKind: undoable
+        undoMechanism: declared_inverse
+        undoHandleStatus: available
+      - stepId: orbit
+        actionId: tracker.create_application
+        params:
+          title: PM
+          status: applied
+        status: succeeded
+        reversibilityKind: undoable
+        undoMechanism: declared_inverse
+        undoHandleStatus: available
+    ledgerState:
+      surfaceId: intercepts
+      posturePreset: creative-tool
+  undoRequest:
+    scope: chain-executed-scope
+    targetStepIds:
+      - acme
+      - orbit
+expected:
+  negativeCase: none
+  undoOutcome: undo-all-succeeded
+  order:
+    - orbit
+    - acme
+  stepResults:
+    - stepId: acme
+      result: inverse-applied
+    - stepId: orbit
+      result: inverse-applied

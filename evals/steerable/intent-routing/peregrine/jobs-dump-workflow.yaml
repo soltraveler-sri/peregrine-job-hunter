@@ -1,0 +1,25 @@
+fixtureFormatVersion: "0.1.0"
+kind: intent-routing
+id: peregrine.routing.jobs-dump-workflow
+title: Six jobs route to loop
+description: Direct chains stop at five jobs.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: src/steerable/capabilities/meta
+sample:
+  isSample: false
+  note: Real fixture.
+requirementRefs:
+  - SA-EXEC-030
+given:
+  surfaceId: intercepts
+  utterance: "PM One at A; PM Two at B; PM Three at C; PM Four at D; PM Five at E; PM Six at F"
+expected:
+  routeClass: workflow needing the loop
+  negativeCase: none
+  escalationReason: beyond the five-step direct-chain limit

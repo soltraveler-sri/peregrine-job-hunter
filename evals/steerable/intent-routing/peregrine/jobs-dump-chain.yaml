@@ -1,0 +1,53 @@
+fixtureFormatVersion: "0.1.0"
+kind: intent-routing
+id: peregrine.routing.jobs-dump-chain
+title: Structured dump routes to chain
+description: Two literal jobs create two cards.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: src/steerable/capabilities/meta
+sample:
+  isSample: false
+  note: Real fixture.
+requirementRefs:
+  - SA-EXEC-026
+given:
+  surfaceId: intercepts
+  utterance: "Senior Product Manager at Acme; Staff PM at Orbit"
+expected:
+  routeClass: action chain
+  negativeCase: none
+  actions:
+    - actionId: tracker.create_application
+      surfaceId: intercepts
+      params:
+        allowExtra: false
+        fields:
+          title:
+            kind: exact
+            value: Senior Product Manager
+          company:
+            kind: exact
+            value: Acme
+          status:
+            kind: exact
+            value: applied
+    - actionId: tracker.create_application
+      surfaceId: intercepts
+      params:
+        allowExtra: false
+        fields:
+          title:
+            kind: exact
+            value: Staff PM
+          company:
+            kind: exact
+            value: Orbit
+          status:
+            kind: exact
+            value: applied

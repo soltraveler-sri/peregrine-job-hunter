@@ -1,0 +1,66 @@
+fixtureFormatVersion: "0.1.0"
+kind: cross-surface
+id: peregrine.cross-surface.settings-success
+title: Settings continuation succeeds
+description: Navigation awaits Settings then continues its declared action.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: "src/steerable/capabilities/meta"
+sample:
+  isSample: false
+  note: "Real fixture."
+requirementRefs:
+  - SA-EXEC-160
+  - SA-EXEC-169
+given:
+  startSurfaceId: intercepts
+  chain:
+    - stepId: navigate
+      actionId: nav.open_surface
+      targetSurfaceId: intercepts
+      params:
+        surface: settings
+      requiresCapabilities: []
+      reversiblePrefix: true
+    - stepId: timezone
+      actionId: settings.set_timezone
+      targetSurfaceId: settings
+      params:
+        timezone: America/New_York
+      requiresCapabilities:
+        - settings.set_timezone
+      reversiblePrefix: true
+  registrationScenario:
+    targetSurfaceId: settings
+    timeoutMs: 25
+    registersAtMs: 1
+    capabilitiesAvailableAtMs: 1
+    userNavigation: none
+expected:
+  negativeCase: none
+  sequence:
+    - kind: navigate
+      stepId: navigate
+      actionId: nav.open_surface
+      surfaceId: settings
+    - kind: await-surface-registration
+      surfaceId: settings
+      timeoutMs: 25
+    - kind: await-capabilities
+      surfaceId: settings
+      capabilityIds:
+        - settings.set_timezone
+      timeoutMs: 25
+    - kind: continue
+      stepId: timezone
+      actionId: settings.set_timezone
+      surfaceId: settings
+  preservedUndoStepIds:
+    - navigate
+    - timezone
+  notExecutedStepIds: []

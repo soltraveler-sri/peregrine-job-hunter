@@ -1,0 +1,27 @@
+fixtureFormatVersion: "0.1.0"
+kind: intent-routing
+id: peregrine.routing.answer
+title: Greeting answers
+description: Covers answer.
+authoredBy: issue-65
+authoredDate: "2026-07-11"
+target:
+  integrationId: peregrine
+  registry:
+    id: peregrine.registry
+    version: "2026-07-11"
+    ref: src/steerable/capabilities/meta
+sample:
+  isSample: false
+  note: Real fixture.
+requirementRefs:
+  - SA-EXEC-020
+given:
+  surfaceId: intercepts
+  utterance: hello
+expected:
+  routeClass: answer
+  negativeCase: none
+  answer:
+    messageContains:
+      - Ready

@@ -1,0 +1,7 @@
+name,careers_url,tier,industry_tags,stage,notes,ats_type,ats_slug
+Stripe,https://boards.greenhouse.io/stripe,A,fintech;payments;infrastructure,public,Verified live 2026-06-11 via boards-api.greenhouse.io,greenhouse,stripe
+GitLab,https://boards.greenhouse.io/gitlab,B,devtools;b2b_saas,public,Verified live 2026-06-11 via boards-api.greenhouse.io,greenhouse,gitlab
+Palantir,https://jobs.lever.co/palantir,B,data;enterprise,public,Verified live 2026-06-11 via api.lever.co,lever,palantir
+Highspot,https://jobs.lever.co/highspot,B,b2b_saas;sales_tech,growth,Verified live 2026-06-11 via api.lever.co (Kraken swapped out: board returns empty array),lever,highspot
+Ramp,https://jobs.ashbyhq.com/ramp,A,fintech;b2b_saas,growth,Verified live 2026-06-11 via api.ashbyhq.com (GET variant),ashby,ramp
+Linear,https://jobs.ashbyhq.com/linear,A,devtools;b2b_saas;design_culture,growth,Verified live 2026-06-11 via api.ashbyhq.com (GET variant),ashby,linear

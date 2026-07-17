@@ -1,0 +1,18 @@
+{
+  "id": "theirstack-biospace-product-owner",
+  "strata": ["sub_senior_pm", "data_product", "explicit_pm_years", "company_scale_midsize"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/theirstack/search.json",
+    "adapter": "theirstack",
+    "titlePattern": "^Product Manager/Product Owner\\s+Enterprise Analytics/AI/ML$"
+  },
+  "company": {
+    "name": "BioSpace",
+    "tier": "B",
+    "industryTags": ["life-sciences"],
+    "stage": null,
+    "notes": "Captured company employee count: 156."
+  },
+  "expectedExtractions": { "minPmYearsRequired": 7, "companyScale": "midsize" }
+}

@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "reason": "No committed capture is an unambiguously strong sub-senior US-remote operations-PM fit for the example persona.",
+  "posting": {
+    "title": "Product Manager, Field Operations",
+    "locations": ["Remote, US"],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "descriptionHtml": "<p>Own a mature field-service workflow used by dispatchers and technicians. Conduct weekly customer research, simplify permission-heavy mobile and offline workflows, and define activation and time-saved metrics with design and engineering.</p><p>Requirements: 3+ years of formal product management experience shipping B2B workflow software.</p>"
+  },
+  "company": {
+    "name": "Waypoint Systems",
+    "tier": "A",
+    "industryTags": ["field-operations", "b2b-saas"],
+    "stage": "growth",
+    "notes": "Established growth-stage company with 180 employees and an active customer base."
+  }
+}

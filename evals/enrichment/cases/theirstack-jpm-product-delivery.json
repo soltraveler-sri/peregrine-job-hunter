@@ -1,0 +1,19 @@
+{
+  "id": "theirstack-jpm-product-delivery",
+  "strata": ["adjacent_program_delivery", "explicit_5_plus_non_pm", "company_scale_large"],
+  "source": {
+    "kind": "captured",
+    "fixture": "fixtures/theirstack/search.json",
+    "adapter": "theirstack",
+    "titlePattern": "^Product Delivery Manager - Client Onboarding and Documentation$"
+  },
+  "company": {
+    "name": "JPMorganChase",
+    "tier": "B",
+    "industryTags": ["financial-services"],
+    "stage": "public",
+    "notes": "Captured company employee count: 243917."
+  },
+  "expectedExtractions": { "minPmYearsRequired": null, "companyScale": "large" },
+  "note": "The 5+ year requirement is product-delivery/domain experience, not formal product-management experience."
+}
