@@ -165,7 +165,10 @@ function extractTrackedJobs(text: string): Array<{
   for (const raw of lines) {
     const line = raw.replace(/^[-*\d.)\s]+/, "").trim();
     const explicit = line.match(
-      /^(?:please\s+)?(?:create|add|track)(?:\s+(?:a|an|the))?(?:\s+tracked)?(?:\s+(?:job|application|card))?[:\s]\s*(.+?)\s+(?:at|@)\s+(.+?)(?:[,.]?\s+(?:applied|yesterday|today).*)?[.!]?$/i,
+      // Connectives like "titled/called/named X" and "at company Y" are
+      // consumed, not captured — "Create a tracked job titled X at company Y"
+      // must yield title X, company Y (live finding, 2026-07-17).
+      /^(?:please\s+)?(?:create|add|track)(?:\s+(?:a|an|the))?(?:\s+tracked)?(?:\s+(?:job|application|card))?[:\s]\s*(?:(?:titled|called|named)\s+)?(.+?)\s+(?:at|@)\s+(?:(?:the\s+)?company\s+)?(.+?)(?:[,.]?\s+(?:applied|yesterday|today).*)?[.!]?$/i,
     );
     const listItem = structured ? line.match(/^(.{2,200}?)\s+(?:at|@|—)\s+(.{1,160})$/) : null;
     const match = explicit ?? listItem;

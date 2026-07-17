@@ -77,6 +77,23 @@ describe("routeDeterministic", () => {
     ]);
   });
 
+  it("consumes titled/called/named and company connectives instead of capturing them", () => {
+    const result = routeDeterministic(
+      "Create a tracked job titled Demo Steering Card at company Falcon Demo Co",
+      context(),
+    );
+    expect(result).toMatchObject({ routeClass: "single_action", source: "deterministic" });
+    expect(result?.actions).toEqual([
+      {
+        id: "tracker.create_application",
+        params: { title: "Demo Steering Card", company: "Falcon Demo Co", status: "applied" },
+      },
+    ]);
+
+    const named = routeDeterministic("Track a job called Platform PM at the company Orbit", context());
+    expect(named?.actions?.[0]?.params).toMatchObject({ title: "Platform PM", company: "Orbit" });
+  });
+
   it("routes canonical registry examples and undo directives but falls through on uncertain NL", () => {
     const settings = context("settings");
     expect(routeDeterministic("Use New York time", settings)).toMatchObject({
