@@ -10,6 +10,7 @@ import { Meter, Pill, Rule, SectionHeader, cx, tempMeta, type Temp } from "@/com
 import { fmtDateTime, timeAgo } from "@/lib/format";
 import { updateFeedSource } from "../actions";
 import { SteeringFacts } from "./SteeringFacts";
+import { collectWideNetStatsLastWeek, formatWideNetLine } from "@/notify/wide-net-report";
 
 export const metadata = { title: "Peregrine — Ops" };
 export const dynamic = "force-dynamic";
@@ -40,6 +41,8 @@ export default async function OpsPage({ searchParams }: { searchParams: Promise<
 
   const runs = await db.select().from(pollRuns).orderBy(desc(pollRuns.startedAt)).limit(20);
   const feeds = await db.select().from(feedSources).orderBy(asc(feedSources.kind));
+  // What the trial title terms admitted and what they cost (empty without any).
+  const wideNet = await collectWideNetStatsLastWeek();
 
   const health = await db
     .select()
@@ -529,7 +532,7 @@ export default async function OpsPage({ searchParams }: { searchParams: Promise<
       </section>
 
       {/* Feed sources — a quieter management section */}
-      <FeedSources feeds={feeds} />
+      <FeedSources feeds={feeds} wideNetLine={wideNet.admitted > 0 ? formatWideNetLine(wideNet) : null} />
     </DashboardShell>
   );
 }
@@ -736,7 +739,16 @@ function AlertCard({ payload }: { payload: unknown }) {
   );
 }
 
-function FeedSources({ feeds }: { feeds: (typeof feedSources.$inferSelect)[] }) {
+const FIELD =
+  "rounded-[3px] border border-hairline-2 bg-black/40 px-2 py-1.5 font-mono text-xs text-body outline-none placeholder:text-faint focus:border-[rgba(231,226,216,0.32)]";
+
+function FeedSources({
+  feeds,
+  wideNetLine,
+}: {
+  feeds: (typeof feedSources.$inferSelect)[];
+  wideNetLine: string | null;
+}) {
   return (
     <section className="facet relative mt-6 overflow-hidden">
       <div className="sheen" />
@@ -751,31 +763,27 @@ function FeedSources({ feeds }: { feeds: (typeof feedSources.$inferSelect)[] }) 
             )
           }
         />
+        {wideNetLine && <p className="mt-3 font-mono text-[11px] leading-relaxed text-mid">{wideNetLine}</p>}
         {feeds.length === 0 ? (
           <p className="mt-4 text-sm text-mid">
             No feed sources yet. Run{" "}
-            <span className="font-mono text-mid">npm run seed:feeds</span> to add TheirStack
-            (disabled until an API key is set).
+            <span className="font-mono text-mid">npm run seed:feeds</span> to add the default
+            sources (TheirStack stays disabled until an API key is set).
           </p>
         ) : (
           <ul className="mt-2">
             {feeds.map((feed) => {
-              const q = (feed.query ?? {}) as {
-                titles?: string[];
-                titleExclude?: string[];
-                industryIds?: number[];
-                creditBudget?: number;
-                onsiteBackfill?: boolean;
-              };
+              const q = feed.query ?? { titles: [] };
               const titles = q.titles ?? [];
-              const titleExclude = q.titleExclude ?? [];
-              const industryIds = q.industryIds ?? [];
+              const managed = q.managed === true;
               const cur = feed.cursor as {
                 discoveredAtAfter?: string;
                 datePostedAfter?: string;
+                highWater?: string;
               } | null;
-              const cursorAt = cur?.discoveredAtAfter ?? cur?.datePostedAfter ?? null;
+              const cursorAt = cur?.discoveredAtAfter ?? cur?.datePostedAfter ?? cur?.highWater ?? null;
               const isTheirStack = feed.kind === "theirstack";
+              const readsPages = feed.kind === "remoterocketship";
               return (
                 <li
                   key={feed.id}
@@ -794,6 +802,7 @@ function FeedSources({ feeds }: { feeds: (typeof feedSources.$inferSelect)[] }) 
                     <Pill tone={feed.enabled ? "ok" : "neutral"}>
                       {feed.enabled ? "enabled" : "disabled"}
                     </Pill>
+                    <Pill tone="neutral">{managed ? "from policy" : "hand-edited"}</Pill>
                     <span className="font-mono text-[10.5px] text-dim">
                       every {feed.intervalMinutes}m
                     </span>
@@ -815,6 +824,10 @@ function FeedSources({ feeds }: { feeds: (typeof feedSources.$inferSelect)[] }) 
                     <span>
                       cursor: {cursorAt ? `≤ ${timeAgo(new Date(cursorAt))} ago` : "fresh"}
                     </span>
+                    {titles.length === 0 && (q.titlePatterns ?? []).length === 0 && (
+                      <span>no titles configured: not polled</span>
+                    )}
+                    {readsPages && (q.pages ?? []).length === 0 && <span>no pages configured: not polled</span>}
                   </div>
                   <details className="group mt-3">
                     <summary className="tlm cursor-pointer list-none select-none hover:text-mid">
@@ -823,92 +836,127 @@ function FeedSources({ feeds }: { feeds: (typeof feedSources.$inferSelect)[] }) 
                       </span>{" "}
                       Edit query &amp; schedule
                     </summary>
-                    <form
-                      action={updateFeedSource}
-                      className="mt-3 flex flex-wrap items-end gap-2"
-                    >
+                    <form action={updateFeedSource} className="mt-3 flex flex-wrap items-end gap-2">
                       <input type="hidden" name="id" value={feed.id} />
-                    <label className="flex flex-col gap-1">
-                      <span className="tlm">state</span>
-                      <select
-                        name="enabled"
-                        defaultValue={feed.enabled ? "true" : "false"}
-                        className="rounded-[3px] border border-hairline-2 bg-black/40 px-2 py-1.5 font-mono text-xs text-body outline-none focus:border-[rgba(231,226,216,0.32)]"
-                      >
-                        <option value="true">enabled</option>
-                        <option value="false">disabled</option>
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="tlm">interval (min)</span>
-                      <input
-                        name="intervalMinutes"
-                        type="number"
-                        min={1}
-                        defaultValue={feed.intervalMinutes}
-                        className="w-24 rounded-[3px] border border-hairline-2 bg-black/40 px-2 py-1.5 font-mono text-xs text-body outline-none focus:border-[rgba(231,226,216,0.32)]"
-                      />
-                    </label>
-                    <label className="flex min-w-[240px] flex-1 flex-col gap-1">
-                      <span className="tlm">titles include (comma or newline)</span>
-                      <input
-                        name="titles"
-                        defaultValue={titles.join(", ")}
-                        placeholder="product manager, product owner…"
-                        className="rounded-[3px] border border-hairline-2 bg-black/40 px-2 py-1.5 font-mono text-xs text-body outline-none placeholder:text-faint focus:border-[rgba(231,226,216,0.32)]"
-                      />
-                    </label>
-                    {isTheirStack && (
-                      <>
+                      <label className="flex flex-col gap-1">
+                        <span className="tlm">state</span>
+                        <select name="enabled" defaultValue={feed.enabled ? "true" : "false"} className={FIELD}>
+                          <option value="true">enabled</option>
+                          <option value="false">disabled</option>
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="tlm">interval (min)</span>
+                        <input
+                          name="intervalMinutes"
+                          type="number"
+                          min={1}
+                          defaultValue={feed.intervalMinutes}
+                          className={cx(FIELD, "w-24")}
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="tlm">targeting</span>
+                        <select
+                          name="managed"
+                          defaultValue={managed ? "true" : "false"}
+                          title="From policy: titles, excludes and location follow the filter policy and are regenerated when it changes. Editing a targeting field below makes the row hand-edited."
+                          className={FIELD}
+                        >
+                          <option value="true">from filter policy</option>
+                          <option value="false">hand-edited</option>
+                        </select>
+                      </label>
+                      <label className="flex min-w-[240px] flex-1 basis-full flex-col gap-1">
+                        <span className="tlm">titles include (comma or newline)</span>
+                        <input
+                          name="titles"
+                          defaultValue={titles.join(", ")}
+                          placeholder="data scientist, machine learning engineer…"
+                          className={FIELD}
+                        />
+                      </label>
+                      {readsPages && (
                         <label className="flex min-w-[240px] flex-1 basis-full flex-col gap-1">
-                          <span className="tlm">
-                            titles exclude (near-misses + leadership &gt; senior)
-                          </span>
-                          <input
-                            name="titleExclude"
-                            defaultValue={titleExclude.join(", ")}
-                            placeholder="marketing, engineer, director, vp, head of…"
-                            className="rounded-[3px] border border-hairline-2 bg-black/40 px-2 py-1.5 font-mono text-xs text-body outline-none placeholder:text-faint focus:border-[rgba(231,226,216,0.32)]"
+                          <span className="tlm">pages (one path or URL per line)</span>
+                          <textarea
+                            name="pages"
+                            rows={2}
+                            defaultValue={(q.pages ?? []).join("\n")}
+                            placeholder="/jobs/<category>/"
+                            className={FIELD}
                           />
                         </label>
-                        <label className="flex flex-col gap-1">
-                          <span className="tlm">industry ids (LinkedIn V2)</span>
-                          <input
-                            name="industryIds"
-                            defaultValue={industryIds.join(", ")}
-                            placeholder="4, 5, 6…"
-                            title="LinkedIn Industry V2 codes — the tech-company gate (4 Software Dev, 5 IT Services, 6 Tech·Info·Internet…)"
-                            className="w-40 rounded-[3px] border border-hairline-2 bg-black/40 px-2 py-1.5 font-mono text-xs text-body outline-none placeholder:text-faint focus:border-[rgba(231,226,216,0.32)]"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-1">
-                          <span className="tlm">credit budget / cycle</span>
-                          <input
-                            name="creditBudget"
-                            type="number"
-                            min={1}
-                            defaultValue={q.creditBudget ?? 15}
-                            title="Max jobs fetched per cycle across all passes — 1 credit per job returned"
-                            className="w-28 rounded-[3px] border border-hairline-2 bg-black/40 px-2 py-1.5 font-mono text-xs text-body outline-none focus:border-[rgba(231,226,216,0.32)]"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-1">
-                          <span className="tlm">onsite backfill</span>
-                          <select
-                            name="onsiteBackfill"
-                            defaultValue={q.onsiteBackfill ? "true" : "false"}
-                            title="Spend leftover budget on pure-onsite only after remote + hybrid are exhausted"
-                            className="rounded-[3px] border border-hairline-2 bg-black/40 px-2 py-1.5 font-mono text-xs text-body outline-none focus:border-[rgba(231,226,216,0.32)]"
-                          >
-                            <option value="false">off (remote + hybrid)</option>
-                            <option value="true">on (add onsite)</option>
-                          </select>
-                        </label>
-                      </>
-                    )}
-                    <button type="submit" className="pg-btn pg-btn-ghost">
-                      Save
-                    </button>
+                      )}
+                      {isTheirStack && (
+                        <>
+                          <label className="flex min-w-[240px] flex-1 basis-full flex-col gap-1">
+                            <span className="tlm">
+                              title patterns (one regex per line; replace the titles in the request, regenerated when only the titles change)
+                            </span>
+                            <textarea
+                              name="titlePatterns"
+                              rows={2}
+                              defaultValue={(q.titlePatterns ?? []).join("\n")}
+                              placeholder="\\bdata\\s+scientist\\b"
+                              className={FIELD}
+                            />
+                          </label>
+                          <label className="flex min-w-[240px] flex-1 basis-full flex-col gap-1">
+                            <span className="tlm">titles exclude (comma or newline)</span>
+                            <input
+                              name="titleExclude"
+                              defaultValue={(q.titleExclude ?? []).join(", ")}
+                              placeholder="intern, director…"
+                              className={FIELD}
+                            />
+                          </label>
+                          <label className="flex min-w-[240px] flex-1 basis-full flex-col gap-1">
+                            <span className="tlm">exclude patterns (one regex per line)</span>
+                            <textarea
+                              name="titleExcludePatterns"
+                              rows={2}
+                              defaultValue={(q.titleExcludePatterns ?? []).join("\n")}
+                              className={FIELD}
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1">
+                            <span className="tlm">industry ids required (LinkedIn)</span>
+                            <input
+                              name="industryIds"
+                              defaultValue={(q.industryIds ?? []).join(", ")}
+                              title="Optional allow-list of LinkedIn industry codes. Empty: no industry requirement (the policy's deny-list, if any, still applies)."
+                              className={cx(FIELD, "w-40")}
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1">
+                            <span className="tlm">credit budget / cycle</span>
+                            <input
+                              name="creditBudget"
+                              type="number"
+                              min={1}
+                              defaultValue={q.creditBudget ?? 15}
+                              title="Max jobs fetched per cycle across all passes — 1 credit per job returned"
+                              className={cx(FIELD, "w-28")}
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1">
+                            <span className="tlm">onsite backfill</span>
+                            <select
+                              name="onsiteBackfill"
+                              defaultValue={q.onsiteBackfill ? "true" : "false"}
+                              title="Spend leftover budget on pure-onsite only after remote + hybrid are exhausted (never when remote is required)"
+                              className={FIELD}
+                            >
+                              <option value="false">off (remote + hybrid)</option>
+                              <option value="true">on (add onsite)</option>
+                            </select>
+                          </label>
+                        </>
+                      )}
+                      <button type="submit" className="pg-btn pg-btn-ghost">
+                        Save
+                      </button>
                     </form>
                   </details>
                 </li>

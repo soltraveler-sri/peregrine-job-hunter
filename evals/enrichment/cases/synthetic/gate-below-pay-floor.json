@@ -1,0 +1,27 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Machine Learning Engineer, Pricing Models",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 105000,
+    "compMax": 125000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Pebblerun makes revenue-management software for property managers. We are about 220 people.</p><h3>The role</h3><p>Own the rent-pricing models that recommend prices for 300,000 units: demand and elasticity models, offline evaluation, A/B tests with the product team, and production monitoring. Success is measured in occupancy and revenue per unit.</p><ul><li>5+ years of production ML in Python.</li><li>Experience with experimentation and causal methods.</li></ul><p>Remote in the US. Salary $105,000 to $125,000.</p>"
+  },
+  "company": {
+    "name": "Pebblerun Software",
+    "tier": "B",
+    "industryTags": [
+      "proptech",
+      "b2b-saas"
+    ],
+    "stage": "Series B",
+    "notes": "About 220 employees."
+  }
+}

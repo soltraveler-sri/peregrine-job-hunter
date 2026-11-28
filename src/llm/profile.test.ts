@@ -1,12 +1,21 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { assertProfileReady, ProfileNotReadyError } from "./profile";
 
-const realProfile = readFileSync("operator/operator-profile.md", "utf8");
+// A representative populated profile, inline so the test never depends on a
+// user's local profile file.
+const readyProfile = [
+  "# Candidate profile",
+  "",
+  "## Background",
+  "A data scientist with six years of experience shipping forecasting models.",
+  "",
+  "## What the candidate wants",
+  "Remote individual-contributor ML roles on an existing team.",
+].join("\n");
 
-describe("operator profile gate (PR-4 hard stop)", () => {
-  it("the committed profile is ready", () => {
-    expect(() => assertProfileReady(realProfile)).not.toThrow();
+describe("candidate profile gate (hard stop on a stub)", () => {
+  it("a populated profile is ready", () => {
+    expect(() => assertProfileReady(readyProfile)).not.toThrow();
   });
 
   it("rejects TODO-stubbed profiles", () => {

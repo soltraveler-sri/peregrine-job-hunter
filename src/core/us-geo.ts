@@ -1,5 +1,5 @@
 /**
- * US geography tables for the deterministic rules stage (DESIGN.md §6:
+ * US geography tables for the deterministic rules stage (docs/history/DESIGN.md §6:
  * "state/city extraction against a US state table"). The city table covers
  * major hiring hubs — enough to resolve the bulk of city-only boards without
  * burning classifier calls; anything not listed falls through to the

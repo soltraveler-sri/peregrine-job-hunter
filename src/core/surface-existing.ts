@@ -1,20 +1,21 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { companies, jobs, type JobRecord } from "@/db/schema";
 import { getUsageThisWeek } from "@/llm/caps";
-import { applyFilter } from "./filter";
+import { applyFilter, titlePrescreen } from "./filter";
+import { bodyRule, withBodyFlag } from "./body-rule";
 import { effectivePostedAt, HOUR_MS } from "./freshness";
 import { normalizeJob, type ClassifyFn } from "./normalize";
 import type { EnrichmentHook } from "./pipeline";
 import type { FilterPolicy } from "./types";
 
 /**
- * Surface-existing pass (operator request, 2026-06-16).
+ * Surface-existing pass.
  *
  * The freshness gate (§5.6) grounds a company's entire back-catalog as `stale`
  * on its FIRST poll (baseline), so a newly-added/converted watchlist company's
  * CURRENT open roles are never alerted — only future postings are. That is the
- * right no-flood default, but it hides exactly the roles the operator added the
+ * right no-flood default, but it hides exactly the roles the user added the
  * company to see. This is the one-time correction: for ACTIVE (board-polled)
  * companies, re-evaluate their stale-grounded roles, score the in-criteria ones,
  * and route them to DIGEST only — never an instant "drop everything" ping for a
@@ -50,6 +51,15 @@ export interface SurfaceExistingOptions {
   reserve?: number;
   /** Preview only — count what WOULD be surfaced, write nothing, spend no caps. */
   dryRun?: boolean;
+  /**
+   * Which grounded roles to review: `stale` (the default, a company's
+   * baseline back-catalog) or `title_mismatch` (open roles the title net
+   * rejected before it widened, so a role already fetched is read once under
+   * the current net).
+   */
+  source?: "stale" | "title_mismatch";
+  /** For `title_mismatch`: how far back to look. Default 14 days. */
+  sinceDays?: number;
 }
 
 export interface SurfaceExistingResult {
@@ -78,18 +88,55 @@ export async function surfaceExistingRoles(
     stoppedOnCap: false,
   };
 
-  // Candidate stale roles at ACTIVE companies, newest-first within each company.
-  const where = and(
-    eq(jobs.filterOutcome, "stale"),
-    eq(companies.status, "active"),
-    ...(opts.companyId ? [eq(companies.id, opts.companyId)] : []),
-  );
-  const candidates = await db
-    .select({ job: jobs, companyId: companies.id })
-    .from(jobs)
-    .innerJoin(companies, eq(companies.id, jobs.companyId))
-    .where(where)
-    .orderBy(asc(companies.id), desc(jobs.firstSeenAt));
+  // Candidate grounded roles at ACTIVE companies, newest-first within each company.
+  const source = opts.source ?? "stale";
+  let candidates: Array<{ job: JobRecord; companyId: string }>;
+  if (source === "stale") {
+    candidates = await db
+      .select({ job: jobs, companyId: companies.id })
+      .from(jobs)
+      .innerJoin(companies, eq(companies.id, jobs.companyId))
+      .where(
+        and(
+          eq(jobs.filterOutcome, "stale"),
+          eq(companies.status, "active"),
+          ...(opts.companyId ? [eq(companies.id, opts.companyId)] : []),
+        ),
+      )
+      .orderBy(asc(companies.id), desc(jobs.firstSeenAt));
+  } else {
+    // Open roles only, titles first: a full-row read over two weeks of
+    // rejected titles is more than the HTTP driver returns in one response,
+    // and only titles the current net admits are worth loading.
+    const since = new Date(opts.now.getTime() - (opts.sinceDays ?? 14) * 24 * HOUR_MS);
+    const titles = await db
+      .select({ id: jobs.id, title: jobs.title })
+      .from(jobs)
+      .innerJoin(companies, eq(companies.id, jobs.companyId))
+      .where(
+        and(
+          eq(jobs.filterOutcome, "title_mismatch"),
+          isNull(jobs.closedAt),
+          gt(jobs.firstSeenAt, since),
+          eq(companies.status, "active"),
+          ...(opts.companyId ? [eq(companies.id, opts.companyId)] : []),
+        ),
+      );
+    const ids = titles.filter((t) => titlePrescreen(t.title, opts.policy) === null).map((t) => t.id);
+    candidates = [];
+    for (let i = 0; i < ids.length; i += 25) {
+      candidates.push(
+        ...(await db
+          .select({ job: jobs, companyId: companies.id })
+          .from(jobs)
+          .innerJoin(companies, eq(companies.id, jobs.companyId))
+          .where(inArray(jobs.id, ids.slice(i, i + 25)))),
+      );
+    }
+    candidates.sort(
+      (a, b) => a.companyId.localeCompare(b.companyId) || b.job.firstSeenAt.getTime() - a.job.firstSeenAt.getTime(),
+    );
+  }
 
   result.staleCandidates = candidates.length;
   const perCompany = new Map<string, number>();
@@ -100,6 +147,15 @@ export async function surfaceExistingRoles(
     const seen = perCompany.get(companyId) ?? 0;
     if (seen >= perCompanyCap) continue;
     perCompany.set(companyId, seen + 1);
+
+    // The live path's body rule. A lazy board's row still inside
+    // its hold waits for its body; any other bodiless row is judged on its
+    // title with `no_body`, never silently.
+    const rule = bodyRule(job, opts.now);
+    if (rule === "hold" && !opts.dryRun) {
+      await db.update(jobs).set({ filterOutcome: "awaiting_description", filterFlags: [] }).where(eq(jobs.id, job.id));
+      continue;
+    }
 
     // Re-run normalization + the (now recall-first) filter on the grounded role.
     const classifyOk =
@@ -119,6 +175,10 @@ export async function surfaceExistingRoles(
         title: job.title,
         employmentType: job.employmentType,
         locationEligibility: normalization.locationEligibility,
+        // The body and the source's arrangement, so the contingent net and
+        // the wide-net prescreen see what the live path sees.
+        descriptionHtml: job.descriptionHtml,
+        workplaceType: job.workplaceType,
       },
       opts.policy,
     );
@@ -141,7 +201,7 @@ export async function surfaceExistingRoles(
         normalizationConfidence: normalization.confidence,
         normalizationRule: normalization.rule,
         filterOutcome: filter.outcome,
-        filterFlags: filter.flags,
+        filterFlags: withBodyFlag(filter.flags, rule),
       })
       .where(eq(jobs.id, job.id));
     touched.add(companyId);
@@ -163,12 +223,12 @@ export async function surfaceExistingRoles(
       workplaceType: normalization.workplaceType,
       locationEligibility: normalization.locationEligibility,
       filterOutcome: "passed",
-      filterFlags: filter.flags,
+      filterFlags: withBodyFlag(filter.flags, rule),
     };
     const { llmCalled } = await opts.enrich({
       job: updated,
       locationEligibility: normalization.locationEligibility,
-      flags: filter.flags,
+      flags: withBodyFlag(filter.flags, rule),
       freshness: {
         effectiveAt: effectivePostedAt(updated, { isBaselinePoll: false }) ?? job.firstSeenAt,
         now: opts.now,

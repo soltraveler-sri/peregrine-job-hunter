@@ -13,9 +13,10 @@ import { workdayAdapter } from "./workday";
 import { theirstackAdapter } from "./theirstack";
 import { hiringcafeAdapter } from "./hiringcafe";
 import { jobicyAdapter } from "./jobicy";
+import { remoterocketshipAdapter } from "./remoterocketship";
 
 /**
- * Adapter registration (DESIGN.md §5, DESIGN-V2 §5.1). Import this module (not
+ * Adapter registration (docs/history/DESIGN.md §5, DESIGN-V2 §5.1). Import this module (not
  * ./registry) anywhere the full adapter set is needed; registration happens
  * once. Board adapters (greenhouse/lever/ashby) and feed adapters (theirstack)
  * live in parallel registries keyed by id.
@@ -42,6 +43,7 @@ export function ensureFeedAdaptersRegistered(): void {
   registerFeedAdapter(theirstackAdapter);
   registerFeedAdapter(hiringcafeAdapter);
   registerFeedAdapter(jobicyAdapter);
+  registerFeedAdapter(remoterocketshipAdapter);
   feedsRegistered = true;
 }
 
@@ -58,4 +60,5 @@ export {
   theirstackAdapter,
   hiringcafeAdapter,
   jobicyAdapter,
+  remoterocketshipAdapter,
 };

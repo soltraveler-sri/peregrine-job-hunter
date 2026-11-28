@@ -36,7 +36,7 @@ describe("openAiStructuredCall", () => {
   it("returns parsed output, usage, and sends system + reasoning effort", async () => {
     const client = fakeClient({
       choices: [{ finish_reason: "stop", message: { parsed: { verdict: "ok" } } }],
-      usage: { prompt_tokens: 11, completion_tokens: 7 },
+      usage: { prompt_tokens: 11, completion_tokens: 7, prompt_tokens_details: { cached_tokens: 5, cache_write_tokens: 3 } },
     });
     const result = await openAiStructuredCall(
       {
@@ -50,7 +50,7 @@ describe("openAiStructuredCall", () => {
       },
       { client },
     );
-    expect(result).toMatchObject({ output: { verdict: "ok" }, tokensIn: 11, tokensOut: 7 });
+    expect(result).toMatchObject({ output: { verdict: "ok" }, tokensIn: 11, tokensOut: 7, cachedTokens: 5, cacheWriteTokens: 3 });
     const call = (client.chat.completions.parse as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(call.model).toBe("gpt-5.6-terra");
     expect(call.reasoning_effort).toBe("high");

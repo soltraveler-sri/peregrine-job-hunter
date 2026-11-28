@@ -2,7 +2,6 @@ import {
   bigint,
   boolean,
   date,
-  index,
   integer,
   jsonb,
   pgTable,
@@ -16,7 +15,7 @@ import {
 import type { FeedCursor, FeedQuery } from "@/adapters/types";
 
 /**
- * Database schema per DESIGN.md §4.3.
+ * Database schema per docs/history/DESIGN.md §4.3.
  *
  * Enumerated values use text columns constrained at the type level (and by
  * Zod at the boundaries) rather than Postgres enums, so adding a value is a
@@ -32,7 +31,8 @@ export const ATS_TYPES = [
   "workday",
   "unknown",
 ] as const;
-export const COMPANY_TIERS = ["A", "B"] as const;
+/** A = priority cadence, B = standard coverage, W = watch (slowest cadence, caveats live in notes). */
+export const COMPANY_TIERS = ["A", "B", "W"] as const;
 /**
  * `discovered` and `ignored` are Layer-2 additions (DESIGN-V2 §4.2). Because
  * statuses are text columns (no Postgres enum), adding values is a code-level
@@ -87,6 +87,21 @@ export const FILTER_OUTCOMES = [
   // is never classified, enriched, or notified — it grounds the baseline
   // silently. A text column, so adding this value needs no SQL migration.
   "stale",
+  // Requisition-level duplicate (2026-09): an earlier job row already carries
+  // this company + normalized title inside the merge window, so this row is
+  // stored for the record and never enriched, routed, or notified.
+  "duplicate",
+  // The employer is on the deterministic company blocklist (agencies, staffing
+  // firms, content marketplaces). Dropped before any model call.
+  "blocked_company",
+  // A posting admitted only by a wide-net (trial)
+  // title term whose body states direct reports or a fully on-site
+  // requirement. Dropped before any model call; counted in the digest footer.
+  "ic_prescreen_dropped",
+  // The posting passed the title and freshness gates
+  // but has no description yet (Workday fetches bodies lazily). Never sent to
+  // the model on its title alone; re-queued when a later poll fills the body.
+  "awaiting_description",
 ] as const;
 export const JOB_ROUTES = ["instant", "digest", "none"] as const;
 export const NOTIFICATION_CHANNELS = ["slack"] as const;
@@ -113,6 +128,29 @@ export const companies = pgTable("companies", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   careersUrl: text("careers_url").notNull(),
+  /**
+   * The employer's own website, when known (2026-09-22). A watchlist row whose
+   * careers URL is an ATS host ("jobs.lever.co/veeva") otherwise has no domain
+   * at all, so a feed posting from veeva.com could never be matched to it by
+   * the one identity signal that is not a guess.
+   */
+  website: text("website"),
+  /**
+   * What the employer sells, in its own words: the
+   * homepage <title> and meta description, plus TheirStack's industry when a
+   * feed supplied one. Fetched once and cached; the judge reads it as
+   * `company.about`. Before this the judge saw only the watchlist tags and
+   * notes, which feed-discovered companies do not have.
+   */
+  about: text("about"),
+  /** When `about` was last attempted, success or not. Never re-fetched inside 90 days. */
+  aboutFetchedAt: timestamp("about_fetched_at", { withTimezone: true }),
+  /**
+   * The user's ownership override: one of the scorer's `ownership` values,
+   * from the watchlist CSV's optional `owner` column. When set it replaces the
+   * model's reading; null leaves it to the model.
+   */
+  owner: text("owner"),
   atsType: text("ats_type", { enum: ATS_TYPES }).notNull().default("unknown"),
   atsSlug: text("ats_slug"),
   tier: text("tier", { enum: COMPANY_TIERS }).notNull().default("B"),
@@ -142,9 +180,7 @@ export const jobs = pgTable("jobs", {
   source: text("source").notNull(),
   title: text("title").notNull(),
   locations: jsonb("locations").$type<string[]>().notNull().default([]),
-  workplaceType: text("workplace_type", { enum: WORKPLACE_TYPES })
-    .notNull()
-    .default("unknown"),
+  workplaceType: text("workplace_type", { enum: WORKPLACE_TYPES }).notNull().default("unknown"),
   locationEligibility: text("location_eligibility", { enum: LOCATION_ELIGIBILITIES })
     .notNull()
     .default("unknown"),
@@ -154,9 +190,23 @@ export const jobs = pgTable("jobs", {
   compMin: integer("comp_min"),
   compMax: integer("comp_max"),
   compCurrency: text("comp_currency"),
+  /**
+   * The unit the posted pay is quoted in: hour, day, week, month or year.
+   * Without it the model
+   * guessed whether "$35-40" was hourly or annual.
+   */
+  compPeriod: text("comp_period"),
   descriptionHtml: text("description_html").notNull().default(""),
   applyUrl: text("apply_url").notNull(),
   postedAt: timestamp("posted_at", { withTimezone: true }),
+  /**
+   * "day" when the source gave a bare calendar date (TheirStack's
+   * `date_posted`), so `posted_at` is that day's midnight and the real time is
+   * unknown within the following 24 hours. Null or "exact" means the timestamp
+   * is real. Read by the freshness gate, which otherwise charges a posting up
+   * to a full day of phantom age.
+   */
+  postedAtPrecision: text("posted_at_precision", { enum: ["day", "exact", "unknown"] }),
   firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp("closed_at", { withTimezone: true }),
   normalizationMethod: text("normalization_method", { enum: NORMALIZATION_METHODS }),
@@ -165,6 +215,16 @@ export const jobs = pgTable("jobs", {
   // Rules-filter result (§7, written by the pipeline; null until processed).
   filterOutcome: text("filter_outcome", { enum: FILTER_OUTCOMES }),
   filterFlags: jsonb("filter_flags").$type<string[]>().notNull().default([]),
+  /**
+   * Requisition identity (2026-09): normalized company plus normalized title
+   * with parenthetical locations stripped. The fingerprint keys on the apply
+   * URL, which makes one requisition listed under four LinkedIn URLs into four
+   * job rows, each independently scored and sent. This is the coarser key that
+   * collapses them. Indexed with first_seen_at for the merge-window lookup.
+   */
+  reqKey: text("req_key"),
+  /** The row this one duplicates, when filter_outcome is "duplicate". */
+  duplicateOfJobId: uuid("duplicate_of_job_id"),
   // Routing decision (§7-8, written after enrichment; null until routed).
   route: text("route", { enum: JOB_ROUTES }),
   status: text("status", { enum: JOB_STATUSES }).notNull().default("new"),
@@ -190,8 +250,22 @@ export const enrichments = pgTable("enrichments", {
     .references(() => jobs.id),
   // Nullable: enrichment_failed rows are stored with score = null (§8).
   score: integer("score"),
+  /**
+   * The score the model emitted before the deterministic gate ceiling was
+   * applied (2026-09). Kept alongside the final score so calibration drift
+   * between the payload and the policy stays measurable, and so a capped
+   * posting can explain itself.
+   */
+  modelScore: integer("model_score"),
+  /** The chosen track id, or "none" when the posting fits no track. Null when unscored. */
+  track: text("track"),
+  /**
+   * The full gate verdict: the model's typed findings, the dealbreakers that
+   * applied, every ceiling and adjustment that fired, the pay reading and the
+   * generated gate summary. This is the audit trail for a score.
+   */
+  verdict: jsonb("verdict").$type<Record<string, unknown>>(),
   rationale: text("rationale"),
-  coverLetterConfig: jsonb("cover_letter_config"),
   flags: jsonb("flags").$type<Record<string, unknown>>().notNull().default({}),
   model: text("model"),
   tokensIn: integer("tokens_in"),
@@ -210,32 +284,12 @@ export const notifications = pgTable(
     type: text("type", { enum: NOTIFICATION_TYPES }).notNull(),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     payload: jsonb("payload"),
-    // Slack Phase 2 (V5 §5.4): when an instant alert is sent via the bot's
-    // chat.postMessage (rather than the incoming webhook), the returned message
-    // ts + channel are captured here so a "Cover letter" thread can attach under
-    // the alert. Both null on webhook-sent alerts and on digests (no thread).
-    slackChannelId: text("slack_channel_id"),
-    slackMessageTs: text("slack_message_ts"),
   },
   (table) => [
     // Structural guarantee against duplicate alerts (§4.3).
     uniqueIndex("notifications_job_id_type_unique").on(table.jobId, table.type),
   ],
 );
-
-/**
- * Slack Events API dedupe (V5 §5.5). Slack retries events (X-Slack-Retry-Num)
- * and the 3s-ack + after() pattern means a retry can arrive while the first
- * run is still working. Persisting processed event ids here makes the events
- * handler idempotent: an id already present is a no-op. Additive, tiny, and
- * self-pruning is left to a later sweep (rows are ~40 bytes).
- */
-export const slackEventDedup = pgTable("slack_event_dedup", {
-  eventId: text("event_id").primaryKey(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-export type SlackEventDedupRecord = typeof slackEventDedup.$inferSelect;
 
 export const pollRuns = pgTable("poll_runs", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -290,184 +344,6 @@ export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").notNull(),
 });
-
-export const LETTER_BLOCK_KINDS = ["template", "section", "project"] as const;
-
-/**
- * Cover-letter content library (post-v1 operator workspace). Each block is
- * pre-written operator copy; slugs double as the enrichment vocabulary —
- * the model selects from these, never writes new letter copy. Template
- * content may carry {{sections}}, {{projects}}, {{company}}, {{role}}
- * tokens for deterministic assembly.
- */
-export const letterBlocks = pgTable(
-  "letter_blocks",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    kind: text("kind", { enum: LETTER_BLOCK_KINDS }).notNull(),
-    slug: text("slug").notNull(),
-    title: text("title").notNull().default(""),
-    content: text("content").notNull().default(""),
-    /**
-     * When-to-use guidance for the enrichment model ("best for seed-stage,
-     * founder audience") — sent with the vocabulary so selection doesn't
-     * require re-reading every block's full copy per job.
-     */
-    guidance: text("guidance").notNull().default(""),
-    sortOrder: integer("sort_order").notNull().default(0),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [uniqueIndex("letter_blocks_kind_slug_unique").on(table.kind, table.slug)],
-);
-
-/**
- * The two authors of a per-job letter draft (V5 §3.4). `assembled` = the legacy
- * deterministic block-assembly path; `workspace` = an approved generative chat
- * draft. Text column so adding a value is code-only.
- */
-export const LETTER_DRAFT_SOURCES = ["assembled", "workspace"] as const;
-
-/**
- * Per-job cover-letter draft (one per job) — the single attachable-letter slot.
- * Written by EITHER author (§3.4): the legacy block assembler (`assembled`) or
- * an approved Letter Workspace conversation (`workspace`). Precedence is honest
- * last-write-wins with a visible `source` provenance marker; no parallel slot.
- */
-export const letterDrafts = pgTable("letter_drafts", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  jobId: uuid("job_id")
-    .notNull()
-    .unique()
-    .references(() => jobs.id),
-  content: text("content").notNull().default(""),
-  /** Snapshot of the coverLetterConfig the draft was assembled from. */
-  assembledFrom: jsonb("assembled_from"),
-  /** Which author last wrote this slot (§3.4). */
-  source: text("source", { enum: LETTER_DRAFT_SOURCES }).notNull().default("assembled"),
-  /** The workspace conversation an approved draft came from (null for assembled). */
-  conversationId: uuid("conversation_id").references(() => letterConversations.id),
-  /** Set when a workspace draft is approved & attached. */
-  approvedAt: timestamp("approved_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-// ---------------------------------------------------------------------------
-// Letter Workspace (V5 §3) — the generative, conversational authoring surface.
-// Global context library + one conversation per job (the shared web/Slack
-// object) + its turns. All additive; text-column "enums", uuid PKs.
-// ---------------------------------------------------------------------------
-
-export const LETTER_DOC_KINDS = [
-  "resume",
-  "cover_letter_example",
-  "portfolio",
-  "style_guide",
-  "other",
-] as const;
-
-/**
- * Global context library (§3.1): the user's writing materials, parsed to text
- * on upload. Account-global (single-user-per-deploy), NOT kind-unique (several
- * examples/portfolio pieces allowed). The model only ever needs
- * `extractedText`; original bytes are a re-download convenience kept only under
- * a size gate (§3.1) so Postgres/TOAST growth stays bounded.
- */
-export const letterDocuments = pgTable("letter_documents", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  kind: text("kind", { enum: LETTER_DOC_KINDS }).notNull(),
-  name: text("name").notNull(),
-  mimeType: text("mime_type").notNull(),
-  sizeBytes: integer("size_bytes").notNull(),
-  extractedText: text("extracted_text").notNull(),
-  tokenEstimate: integer("token_estimate").notNull().default(0),
-  originalBase64: text("original_base64"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-export const LETTER_CONVERSATION_STATUSES = ["active", "archived"] as const;
-
-/**
- * One conversation per job (§3.2) — THE elegant core. The web page and the
- * (Phase-2) Slack thread are two windows onto the same row: web looks it up by
- * `jobId`, Slack by `(slackChannelId, slackThreadTs)`. `currentDraft` is the
- * denormalized live letter extracted from the latest letter-bearing turn, so a
- * preview/approve/Slack-render never re-scans messages.
- */
-export const letterConversations = pgTable(
-  "letter_conversations",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    // Uniqueness is the named `letter_conversations_job_id_unique` index below
-    // (one conversation per job) — not a column `.unique()`, which would emit a
-    // second constraint of the same name and collide on migration apply.
-    jobId: uuid("job_id")
-      .notNull()
-      .references(() => jobs.id),
-    model: text("model").notNull().default("claude-sonnet-5"),
-    status: text("status", { enum: LETTER_CONVERSATION_STATUSES }).notNull().default("active"),
-    currentDraft: text("current_draft"),
-    currentDraftMessageId: uuid("current_draft_message_id"),
-    // Slack binding (Phase 2) — created now per the schema so Phase 2 needs no
-    // migration; unused by the web workspace.
-    slackChannelId: text("slack_channel_id"),
-    slackThreadTs: text("slack_thread_ts"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("letter_conversations_job_id_unique").on(t.jobId),
-    uniqueIndex("letter_conversations_slack_thread_unique").on(
-      t.slackChannelId,
-      t.slackThreadTs,
-    ),
-  ],
-);
-
-export const LETTER_MESSAGE_ROLES = ["user", "assistant"] as const;
-export const LETTER_MESSAGE_SOURCES = ["web", "slack"] as const;
-
-/** The turns (§3.3). `source` is per-MESSAGE metadata, never a fork reason. */
-export const letterMessages = pgTable(
-  "letter_messages",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => letterConversations.id, { onDelete: "cascade" }),
-    role: text("role", { enum: LETTER_MESSAGE_ROLES }).notNull(),
-    source: text("source", { enum: LETTER_MESSAGE_SOURCES }).notNull().default("web"),
-    content: text("content").notNull(),
-    /** True when this assistant turn produced/updated the letter → drove current_draft. */
-    producedDraft: boolean("produced_draft").notNull().default(false),
-    model: text("model"),
-    tokensIn: integer("tokens_in"),
-    tokensOut: integer("tokens_out"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index("letter_messages_conversation_idx").on(t.conversationId, t.createdAt)],
-);
-
-export type LetterDocumentRecord = typeof letterDocuments.$inferSelect;
-export type LetterConversationRecord = typeof letterConversations.$inferSelect;
-export type LetterMessageRecord = typeof letterMessages.$inferSelect;
-
-export const OPERATOR_FILE_KINDS = ["resume"] as const;
-
-/** Operator-uploaded files (single-operator scale: base64 in Postgres). */
-export const operatorFiles = pgTable("operator_files", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  kind: text("kind", { enum: OPERATOR_FILE_KINDS }).notNull().unique(),
-  filename: text("filename").notNull(),
-  mimeType: text("mime_type").notNull(),
-  sizeBytes: integer("size_bytes").notNull(),
-  dataBase64: text("data_base64").notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-export type LetterBlockRecord = typeof letterBlocks.$inferSelect;
-export type LetterDraftRecord = typeof letterDrafts.$inferSelect;
 
 /**
  * Manually-tracked job applications — a self-contained operator convenience

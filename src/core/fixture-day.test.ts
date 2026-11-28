@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { EmploymentType, WorkplaceType } from "./types";
-import { DEFAULT_FILTER_POLICY } from "./types";
+import { ILLUSTRATIVE_POLICY } from "./testing/policies";
 import { normalizeJob } from "./normalize";
 import { applyFilter } from "./filter";
 import { computeRoute } from "./routing";
 
 /**
- * Fixture day (PR-4, DESIGN.md §15): ~30 synthetic canonical jobs covering
+ * Fixture day (PR-4, docs/history/DESIGN.md §15): ~30 synthetic canonical jobs covering
  * every policy and routing branch. Replays the full
  * filter → (mocked) enrich → route path and asserts the exact expected
  * route. Enrichment is mocked (scores injected) — the policy logic is under
@@ -35,7 +35,7 @@ const fixtureDay: FixtureDayJob[] = JSON.parse(
   readFileSync("fixtures/fixture-day/jobs.json", "utf8"),
 );
 
-const policy = DEFAULT_FILTER_POLICY;
+const policy = ILLUSTRATIVE_POLICY;
 
 describe("fixture day — every policy and routing branch (§7-8)", () => {
   it("covers ≥30 cases", () => {

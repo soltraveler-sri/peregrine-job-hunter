@@ -18,7 +18,7 @@ requirementRefs:
   - SA-EXEC-026
 given:
   surfaceId: intercepts
-  utterance: "Senior Product Manager at Acme; Staff PM at Orbit"
+  utterance: "Senior Data Scientist at Acme; Staff ML Engineer at Orbit"
 expected:
   routeClass: action chain
   negativeCase: none
@@ -30,7 +30,7 @@ expected:
         fields:
           title:
             kind: exact
-            value: Senior Product Manager
+            value: Senior Data Scientist
           company:
             kind: exact
             value: Acme
@@ -44,7 +44,7 @@ expected:
         fields:
           title:
             kind: exact
-            value: Staff PM
+            value: Staff ML Engineer
           company:
             kind: exact
             value: Orbit

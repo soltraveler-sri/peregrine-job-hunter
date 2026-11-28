@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Machine Learning Engineer, Routing Optimization",
+    "locations": [
+      "Seattle, WA"
+    ],
+    "workplaceType": "hybrid",
+    "employmentType": "full_time",
+    "compMin": 185000,
+    "compMax": 220000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Corbel Freightworks runs a regional trucking network and builds its own dispatch software. We are about 700 people.</p><h3>The role</h3><p>Own the ML models that rank load-to-truck assignments and predict delivery times: offline evaluation, A/B tests, production serving and monitoring.</p><ul><li>5+ years shipping ranking or prediction models into production.</li><li>Python, SQL, and gradient-boosted or deep-learning models.</li></ul><p>This is a hybrid role: you will work from our Seattle, WA office three days a week. Relocation assistance is not provided.</p><p>Salary $185,000 to $220,000.</p>"
+  },
+  "company": {
+    "name": "Corbel Freightworks",
+    "tier": "B",
+    "industryTags": [
+      "logistics"
+    ],
+    "stage": null,
+    "notes": "About 700 employees."
+  }
+}

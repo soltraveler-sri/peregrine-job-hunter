@@ -8,7 +8,7 @@ import { getPollHealth, TIER_INTERVAL_MINUTES } from "@/core/pipeline";
 import { getUsageThisWeek } from "@/llm/caps";
 
 /**
- * Deep health check (DESIGN.md §12).
+ * Deep health check (docs/history/DESIGN.md §12).
  *   ok       — everything answers and the pipeline is fresh
  *   degraded — last successful poll > 3× tier-A interval, or last-run error
  *              rate > 25%, while core dependencies still answer

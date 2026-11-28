@@ -1,5 +1,5 @@
 /**
- * Tiny p-limit (DESIGN.md §2.7: modest concurrency, ≤8). Zero-dependency on
+ * Tiny p-limit (docs/history/DESIGN.md §2.7: modest concurrency, ≤8). Zero-dependency on
  * purpose.
  */
 export function pLimit(concurrency: number) {

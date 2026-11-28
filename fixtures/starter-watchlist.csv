@@ -1,7 +1,11 @@
 name,careers_url,tier,industry_tags,stage,notes,ats_type,ats_slug
-Stripe,https://boards.greenhouse.io/stripe,A,fintech;payments;infrastructure,public,Verified live 2026-06-11 via boards-api.greenhouse.io,greenhouse,stripe
-GitLab,https://boards.greenhouse.io/gitlab,B,devtools;b2b_saas,public,Verified live 2026-06-11 via boards-api.greenhouse.io,greenhouse,gitlab
-Palantir,https://jobs.lever.co/palantir,B,data;enterprise,public,Verified live 2026-06-11 via api.lever.co,lever,palantir
-Highspot,https://jobs.lever.co/highspot,B,b2b_saas;sales_tech,growth,Verified live 2026-06-11 via api.lever.co (Kraken swapped out: board returns empty array),lever,highspot
-Ramp,https://jobs.ashbyhq.com/ramp,A,fintech;b2b_saas,growth,Verified live 2026-06-11 via api.ashbyhq.com (GET variant),ashby,ramp
-Linear,https://jobs.ashbyhq.com/linear,A,devtools;b2b_saas;design_culture,growth,Verified live 2026-06-11 via api.ashbyhq.com (GET variant),ashby,linear
+Stripe,https://boards.greenhouse.io/stripe,A,fintech;payments;ml,public,,greenhouse,stripe
+Databricks,https://boards.greenhouse.io/databricks,A,data;ml;infrastructure,growth,,greenhouse,databricks
+Anthropic,https://boards.greenhouse.io/anthropic,A,ai;ml_research,growth,,greenhouse,anthropic
+Cloudflare,https://boards.greenhouse.io/cloudflare,B,infrastructure;security;ml,public,,greenhouse,cloudflare
+GitLab,https://boards.greenhouse.io/gitlab,B,devtools;b2b_saas,public,,greenhouse,gitlab
+Palantir,https://jobs.lever.co/palantir,A,data;ml;enterprise,public,,lever,palantir
+Spotify,https://jobs.lever.co/spotify,B,consumer;ml;data,public,,lever,spotify
+OpenAI,https://jobs.ashbyhq.com/openai,A,ai;ml_research,growth,,ashby,openai
+Ramp,https://jobs.ashbyhq.com/ramp,B,fintech;data,growth,,ashby,ramp
+Notion,https://jobs.ashbyhq.com/notion,B,productivity;ml,growth,,ashby,notion

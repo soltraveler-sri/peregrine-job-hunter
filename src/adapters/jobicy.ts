@@ -5,11 +5,11 @@ import type { FeedAdapter, FeedCursor, FeedPosting, FeedQuery, RawPosting } from
 
 /**
  * Jobicy FeedAdapter (DESIGN-V2 §5) — the first LIVE Layer-2 feed, and the
- * first source that reaches BEYOND the watchlist (remote tech roles at
- * employers the operator never listed → 'discovered' companies).
+ * first source that reaches BEYOND the watchlist (remote roles at employers
+ * the user never listed → 'discovered' companies).
  *
  * Verified live (2026-06-13): a free, no-auth, sanctioned public JSON API.
- *   GET https://jobicy.com/api/v2/remote-jobs?count=50&tag=product%20manager
+ *   GET https://jobicy.com/api/v2/remote-jobs?count=50&tag=data%20scientist
  *     → { jobCount, jobs: [{ url, jobTitle, companyName, jobType[], jobGeo,
  *          jobLevel, jobDescription (HTML), pubDate (ISO), ... }] }
  * The `tag` filter genuinely narrows server-side (unlike Remotive's free tier,
@@ -84,11 +84,13 @@ export const jobicyAdapter: FeedAdapter = {
     query: FeedQuery,
     cursor: FeedCursor | null,
   ): Promise<{ postings: RawPosting[]; nextCursor: FeedCursor }> {
-    // Jobicy's `tag` is a single keyword; the primary include term ("product
-    // manager") is the right anchor — the prescreen + full filter handle the
-    // rest of the policy's includes/excludes downstream.
-    const tag = query.titles?.[0]?.trim() || "product manager";
-    const url = `${JOBICY_BASE_URL}?count=${COUNT}&tag=${encodeURIComponent(tag)}`;
+    // Jobicy's `tag` is a single keyword, so the first include term is the
+    // anchor; the prescreen + full filter handle the rest of the policy's
+    // includes/excludes downstream. No titles: the latest remote jobs, untagged.
+    const tag = query.titles?.[0]?.trim();
+    const url = tag
+      ? `${JOBICY_BASE_URL}?count=${COUNT}&tag=${encodeURIComponent(tag)}`
+      : `${JOBICY_BASE_URL}?count=${COUNT}`;
 
     const parsed = responseSchema.parse(await fetchJson(url));
     const postings: RawPosting[] = parsed.jobs ?? [];

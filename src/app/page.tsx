@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { PeregrineEmblem, Wordmark } from "@/components/brand";
 import { Button } from "@/components/ui";
 

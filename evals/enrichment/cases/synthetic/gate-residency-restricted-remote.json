@@ -1,0 +1,27 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Data Scientist, Fraud Modeling",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 175000,
+    "compMax": 205000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Lanternfish processes card payments for small merchants. We are about 900 people.</p><h3>The role</h3><p>Own the transaction-fraud models end to end: features, gradient-boosted classifiers, calibration, threshold setting with the risk team, and drift monitoring in production. Success is measured in fraud loss rate and false-decline rate.</p><ul><li>5+ years building production classification models.</li><li>Python, SQL, LightGBM or XGBoost; experience with imbalanced data.</li></ul><h3>Location</h3><p>This is a remote role, open only to residents of New York, New Jersey, Connecticut, Pennsylvania or Massachusetts, for payroll and licensing reasons.</p><p>Salary $175,000 to $205,000.</p>"
+  },
+  "company": {
+    "name": "Lanternfish Payments",
+    "tier": "B",
+    "industryTags": [
+      "fintech",
+      "payments"
+    ],
+    "stage": "Series D",
+    "notes": "About 900 employees."
+  }
+}

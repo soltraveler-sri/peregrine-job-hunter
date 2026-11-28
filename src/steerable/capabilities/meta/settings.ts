@@ -34,12 +34,10 @@ export const settingsFacts: FactsMeta = {
     },
     {
       key: "seniority.policy",
-      description: "Accessible-role and small-company seniority policy.",
+      description: "Small-company carve-out policy for the TheirStack senior-title feed pass.",
       schema: strictZodSchema(
         z
           .object({
-            escalate_accessible_roles: z.boolean(),
-            accessible_pm_max_years: z.number().int().min(1).max(50),
             small_company_carve_out: z.boolean(),
             small_company_max_employees: z.number().int().min(1).max(1_000_000),
           })

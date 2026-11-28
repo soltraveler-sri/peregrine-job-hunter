@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Data Engineer, Analytics Platform",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 170000,
+    "compMax": 200000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Tinderloft makes build and release tooling for software teams. We are about 300 people.</p><h3>The role</h3><p>You will own our analytics platform: dbt models on Snowflake, Airflow orchestration, Spark batch jobs and the data contracts between product engineering and analytics. You will also maintain the feature tables our three-person ML team trains on.</p><ul><li>Design and own warehouse models and their tests.</li><li>Keep pipelines reliable: SLAs, alerting, backfills.</li><li>Partner with the ML team on feature freshness.</li></ul><p>This is a data-engineering role; it does not include building or evaluating models.</p><p>Remote in the US. Salary $170,000 to $200,000.</p>"
+  },
+  "company": {
+    "name": "Tinderloft Software",
+    "tier": "B",
+    "industryTags": [
+      "developer-tools"
+    ],
+    "stage": "Series B",
+    "notes": "About 300 employees."
+  }
+}

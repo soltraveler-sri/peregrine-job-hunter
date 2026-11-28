@@ -1,0 +1,19 @@
+{
+  "id": "adjacent-mlops-clearance",
+  "strata": [
+    "adjacent",
+    "mlops",
+    "global-dealbreaker"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/adjacent-mlops-clearance.json",
+    "titlePattern": "^Senior MLOps Engineer, Civilian Agency Programs$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

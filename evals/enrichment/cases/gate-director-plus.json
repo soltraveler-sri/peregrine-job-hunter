@@ -1,0 +1,19 @@
+{
+  "id": "gate-director-plus",
+  "strata": [
+    "gate",
+    "leadership"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/gate-director-plus.json",
+    "titlePattern": "^Director of Machine Learning$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  },
+  "note": "The example targeting does not admit this title; the case checks that leadership scope is recorded and priced, not double-deducted."
+}

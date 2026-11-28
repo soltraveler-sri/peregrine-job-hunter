@@ -1,11 +1,11 @@
 /**
- * Polling cadence + failure backoff (DESIGN.md §8, generalized in DESIGN-V2
+ * Polling cadence + failure backoff (docs/history/DESIGN.md §8, generalized in DESIGN-V2
  * §4.2). Shared by companies (board polling) and feed sources, so both back
  * off identically. Pure functions, no I/O — extracted from pipeline.ts so the
  * feed orchestrator can reuse them without a circular import.
  */
 
-export const TIER_INTERVAL_MINUTES = { A: 10, B: 60 } as const;
+export const TIER_INTERVAL_MINUTES = { A: 10, B: 60, W: 240 } as const;
 export const BACKOFF_MULTIPLIER = 4; // consecutiveFailures ≥ 3 → 4× interval (§8)
 export const BACKOFF_FAILURES = 3;
 export const FLAGGED_FAILURES = 10; // ≥ 10 → surfaced in ops, retried daily
@@ -35,14 +35,18 @@ export function isDueAt(
 
 /** Effective poll interval in minutes for a company, with failure backoff applied. */
 export function effectiveIntervalMinutes(company: {
-  tier: "A" | "B";
+  tier: keyof typeof TIER_INTERVAL_MINUTES;
   consecutiveFailures: number;
 }): number {
   return effectiveInterval(TIER_INTERVAL_MINUTES[company.tier], company.consecutiveFailures);
 }
 
 export function isDue(
-  company: { tier: "A" | "B"; consecutiveFailures: number; lastPolledAt: Date | null },
+  company: {
+    tier: keyof typeof TIER_INTERVAL_MINUTES;
+    consecutiveFailures: number;
+    lastPolledAt: Date | null;
+  },
   now: Date,
 ): boolean {
   return isDueAt(

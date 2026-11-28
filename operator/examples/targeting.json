@@ -1,0 +1,47 @@
+{
+  "$comment": "FICTIONAL EXAMPLE — replace before use. Targeting for a fictional remote data scientist / ML engineer in the US. This file is a complete filter policy (src/core/types.ts, filterPolicySchema); push it with applyTargeting, which also regenerates every managed feed query. An empty title.include admits nothing.",
+  "title": {
+    "include": [
+      "data scientist",
+      "machine learning engineer",
+      "machine learning scientist",
+      "ml engineer",
+      "applied scientist",
+      "research scientist",
+      "mlops",
+      "ml platform"
+    ],
+    "hardExclude": ["data entry", "sales engineer", "solutions engineer", "data center"],
+    "hardExcludePatterns": ["\\bmanager,?\\s+(?:data science|machine learning)\\b"],
+    "hardExcludeFullTitle": ["ts/sci", "security clearance"],
+    "flagTerms": {},
+    "contingentInclude": [],
+    "wideNetTerms": ["research scientist"],
+    "neverTerms": [],
+    "coreTerms": ["data scientist", "machine learning engineer", "ml engineer", "applied scientist"],
+    "strictTerms": [],
+    "softExclude": [],
+    "corePatterns": []
+  },
+  "location": {
+    "remoteUs": "eligible",
+    "hybridOrOnsiteStates": {},
+    "otherUs": "ineligible",
+    "nonUs": "ineligible",
+    "watchlistRelaxOtherUs": false,
+    "countryCodes": ["US"]
+  },
+  "employmentTypes": ["full_time", "contract"],
+  "routing": {
+    "instantMin": 7,
+    "digestMin": 4,
+    "exceptionalOnlyMin": 9,
+    "strictDigestMin": 5
+  },
+  "sourcing": {
+    "excludeLeadership": true,
+    "excludeInternships": true,
+    "industryDenyIds": [],
+    "remoteRocketshipPages": []
+  }
+}

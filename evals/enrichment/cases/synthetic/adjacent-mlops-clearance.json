@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior MLOps Engineer, Civilian Agency Programs",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 165000,
+    "compMax": 195000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Basaltine delivers IT modernisation for civilian federal agencies. We are about 1,800 people.</p><h3>The role</h3><p>You will run the ML platform for a benefits-processing agency's document-classification models: Kubernetes-based model serving, CI/CD for training pipelines, model registry and monitoring. Model development is done by the agency's own data scientists.</p><ul><li>Operate and harden model-serving infrastructure.</li><li>Build deployment pipelines and rollback for model releases.</li><li>Instrument latency, cost and drift dashboards.</li></ul><h3>Requirements</h3><ul><li>An active Secret security clearance is required at start.</li><li>5+ years in DevOps or ML platform engineering.</li></ul><p>Remote in the US. Salary $165,000 to $195,000.</p>"
+  },
+  "company": {
+    "name": "Basaltine Federal Systems",
+    "tier": "B",
+    "industryTags": [
+      "government-it"
+    ],
+    "stage": null,
+    "notes": "Federal IT services contractor; about 1,800 employees."
+  }
+}

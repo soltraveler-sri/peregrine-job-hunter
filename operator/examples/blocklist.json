@@ -1,0 +1,18 @@
+{
+  "$comment": "FICTIONAL EXAMPLE — replace before use. The company blocklist (src/core/identity.ts, companyBlocklistSchema). It REPLACES the stored blocklist, defaults included, so keep the gig marketplaces you still want blocked. Names match on the exact company name (legal suffixes ignored); domains match the employer's website and its subdomains; patterns are case-insensitive regexes on the name, each with the reason the digest counts it under.",
+  "names": ["upwork", "fiverr", "freelancer", "toptal", "peopleperhour", "guru", "jobgether", "Contoso Talent Partners"],
+  "domains": [
+    "upwork.com",
+    "fiverr.com",
+    "freelancer.com",
+    "toptal.com",
+    "peopleperhour.com",
+    "guru.com",
+    "jobgether.com",
+    "usebraintrust.com",
+    "contoso-talent.example"
+  ],
+  "patterns": [
+    { "pattern": "\\bdata annotation\\b|\\bai training\\b", "reason": "annotation marketplace" }
+  ]
+}

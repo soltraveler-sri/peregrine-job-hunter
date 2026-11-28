@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { EMPLOYMENT_TYPES, LOCATION_ELIGIBILITIES, WORKPLACE_TYPES } from "@/db/schema";
+import { gateBlockSchema, type Dealbreaker } from "./scoring-gates";
+import { dealbreakerIds, enabledTrackIds, type Track } from "./tracks";
+import { isRemoteRocketshipPage, REMOTEROCKETSHIP_PAGE_RULE } from "@/adapters/remoterocketship-pages";
 
 /**
- * Canonical contracts (DESIGN.md §4.1, §7, §8).
+ * Canonical contracts (docs/history/DESIGN.md §4.1, §7, §8).
  *
  * These are Zod schemas, not just types: adapters and the pipeline must
  * `parse` through them at the boundary, never cast.
@@ -32,9 +35,18 @@ export const canonicalJobPostingSchema = z.object({
   compMin: z.number().int().nonnegative().optional(),
   compMax: z.number().int().nonnegative().optional(),
   compCurrency: z.string().optional(),
+  /** hour | day | week | month | year, when the source states it. */
+  compPeriod: z.enum(["hour", "day", "week", "month", "year"]).optional(),
   descriptionHtml: z.string(),
   applyUrl: z.url(),
   postedAt: z.iso.datetime({ offset: true }).optional(), // many sources omit; firstSeenAt is the reliable clock
+  /**
+   * How precise `postedAt` is. "day" means the source gave a bare calendar date
+   * and the time was invented; measured as exact, a TheirStack posting
+   * captured on the following UTC day would read as many hours old and lose
+   * its instant alert. Omitted means an exact timestamp.
+   */
+  postedAtPrecision: z.enum(["day", "exact", "unknown"]).optional(),
   raw: z.unknown(), // original source payload, stored verbatim
 });
 
@@ -76,14 +88,126 @@ const regexSourceSchema = z
     }
   }, "must be a valid regular-expression source");
 
+/** Server-side sourcing knobs. Every field is optional in stored rows. */
+export const sourcingPolicySchema = z.object({
+  /**
+   * Skip director, head-of, VP and chief titles at the source, so paid feeds
+   * never buy them. Off by default: the policy has to ask for it.
+   */
+  excludeLeadership: z.boolean().default(false),
+  /** Skip intern and internship titles at the source. Off by default. */
+  excludeInternships: z.boolean().default(false),
+  /**
+   * Only buy postings that state annualised pay at or above this (TheirStack
+   * `min_salary_usd`). A posting that states no pay is not returned, so leave
+   * it unset unless missing pay is acceptable to lose.
+   */
+  minSalaryUsd: z.number().int().positive().optional(),
+  /**
+   * Industry ids never bought (TheirStack `industry_id_not`, LinkedIn
+   * industry codes). Empty by default. Note the provider also drops
+   * employers with no industry on record once this is set.
+   */
+  industryDenyIds: z.array(z.number().int().positive()).default([]),
+  /**
+   * Remote Rocketship category pages to read, as paths on remoterocketship.com
+   * ("/jobs/<category>/", optionally with its filter query string) or full
+   * URLs there. Empty by default, which keeps that source idle.
+   */
+  remoteRocketshipPages: z
+    .array(z.string().refine(isRemoteRocketshipPage, `must be ${REMOTEROCKETSHIP_PAGE_RULE}`))
+    .default([]),
+});
+
+export type SourcingPolicy = z.infer<typeof sourcingPolicySchema>;
+
+export const DEFAULT_SOURCING_POLICY: SourcingPolicy = {
+  excludeLeadership: false,
+  excludeInternships: false,
+  industryDenyIds: [],
+  remoteRocketshipPages: [],
+};
+
 export const filterPolicySchema = z.object({
   title: z.object({
+    /**
+     * The title net: terms matched case-insensitively against the whole
+     * title (word-bounded for plain words, substring for terms with
+     * punctuation). A posting matching none of them is stored as
+     * `title_mismatch` and never reaches a model.
+     *
+     * An EMPTY list admits nothing: until the user configures targeting, no
+     * posting passes the title gate, no paid feed is queried, and boards are
+     * read only so closed-job detection stays correct. This is deliberate:
+     * an unconfigured install must not spend model calls or credits on every
+     * title it sees.
+     */
     include: z.array(z.string().min(1)),
     hardExclude: z.array(z.string().min(1)),
+    /**
+     * Regex-source hard exclusions, for title shapes a substring cannot
+     * express (people-manager titles such as "Manager II, Analytics" without
+     * catching the many IC titles that carry the word "manager").
+     */
+    hardExcludePatterns: z.array(regexSourceSchema).default([]),
+    /**
+     * Hard exclusions matched against the WHOLE title, qualifiers included.
+     * Everything else excludes on the role head, because a qualifier usually
+     * names an angle rather than the position. A clearance requirement is the
+     * opposite case: "Data Scientist (Active TS/SCI Required)" is
+     * disqualifying precisely because of its parenthetical.
+     */
+    hardExcludeFullTitle: z.array(z.string().min(1)).default([]),
+    /**
+     * Title terms that FLAG rather than exclude, keyed by the flag they emit
+     * (`<flag>:<term>`). The gate policy decides what each flag costs, so a
+     * posting is still scored and visible rather than silently dropped.
+     */
+    flagTerms: z.record(z.string().min(1), z.array(z.string().min(1))).default({}),
+    /**
+     * Title terms admitted ONLY when the posting shows contingent-work
+     * evidence: part-time, contract, fractional, freelance or temporary in
+     * the title, a part-time or contract employment type, a stated weekly
+     * figure under 35 hours, or "part-time", "fractional" or "retainer" in the
+     * body. For a term that is too
+     * broad as a full-time net but wanted as part-time or contract work.
+     */
+    contingentInclude: z.array(z.string().min(1)).default([]),
+    /**
+     * Trial terms: include terms being evaluated. Each must also be in
+     * `include`; a posting admitted by one of them ALONE carries the flag
+     * `wide_net_title:<term>`, which the weekly trial report counts (what the
+     * terms admitted, what they cost, how they scored), so a broadened net
+     * can be kept or trimmed on evidence.
+     */
+    wideNetTerms: z.array(z.string().min(1)).default([]),
+    /**
+     * Terms whose role is never wanted. Matched on the role head and excluded
+     * before any model call, unless a `coreTerms` entry also matches.
+     */
+    neverTerms: z.array(z.string().min(1)).default([]),
+    /**
+     * The core titles. A posting admitted by the include net that matches
+     * none of these is in the strict tier (flag `tier:strict`): scored like any
+     * other, and held to `routing.strictDigestMin` before it reaches Slack.
+     * Empty means no tiers.
+     */
+    coreTerms: z.array(z.string().min(1)).default([]),
+    /**
+     * Terms that keep a title in the strict tier even when a core term also
+     * matches (for example "manager" when the core term is "data scientist"
+     * and people-manager seats need a higher bar).
+     */
+    strictTerms: z.array(z.string().min(1)).default([]),
+    /** Seniority terms that flag `senior_title` for scoring rather than exclude. */
     softExclude: z.array(z.string().min(1)),
-    // Regex-source strings for titles eligible for deterministic escalation.
-    // The property default keeps older stored policy rows backward-compatible.
-    corePatterns: z.array(regexSourceSchema).default(["product\\s+manager"]),
+    /**
+     * Optional regex-source title patterns (case-insensitive) describing the
+     * wanted titles more precisely than the include terms. When set, paid
+     * feeds that match patterns (TheirStack) are queried with these instead
+     * of patterns derived from `include`. Empty by default.
+     */
+    corePatterns: z.array(regexSourceSchema).default([]),
   }),
   location: z.object({
     remoteUs: policyEligibilitySchema,
@@ -94,64 +218,70 @@ export const filterPolicySchema = z.object({
     ),
     otherUs: policyEligibilitySchema,
     nonUs: policyEligibilitySchema,
+    /**
+     * Opt-in: at a watchlist company (one the user chose), treat an on-site or
+     * hybrid US role in an unlisted state as `soft` instead of `ineligible`, so
+     * it still reaches the scorer. Only has an effect when `otherUs` is
+     * `ineligible`; `nonUs` and the per-state settings are unchanged. Off by
+     * default: for a remote-only search it would spend a model call on every
+     * on-site US role at every watchlist company.
+     */
+    watchlistRelaxOtherUs: z.boolean().default(false),
+    /**
+     * ISO-3166 alpha-2 countries paid feeds are queried for. Defaults to the
+     * US, which the eligibility fields above describe.
+     */
+    countryCodes: z.array(z.string().regex(/^[A-Z]{2}$/, "country codes are two-letter codes")).min(1).default(["US"]),
   }),
   employmentTypes: z.array(employmentTypeSchema).min(1),
   routing: z.object({
     instantMin: z.number().int().min(1).max(10),
     digestMin: z.number().int().min(1).max(10),
     exceptionalOnlyMin: z.number().int().min(1).max(10),
+    /**
+     * The digest floor for strict-tier titles (see `coreTerms`). Absent means
+     * the ordinary `digestMin`.
+     */
+    strictDigestMin: z.number().int().min(1).max(10).optional(),
   }),
+  /** What paid and board feeds are asked for, derived into feed queries by core/targeting.ts. */
+  sourcing: sourcingPolicySchema.default(DEFAULT_SOURCING_POLICY),
 });
 
 export type FilterPolicy = z.infer<typeof filterPolicySchema>;
 
-/** Shipping default — a documented starter policy (§7). */
+/**
+ * Shipping default: a NEUTRAL starter policy. It names no titles, so nothing
+ * passes the title gate until the user configures targeting (see
+ * operator/examples/targeting.json and `title.include` above). Location is
+ * remote within the US; routing sends 7+ immediately and 4-6 to the digest.
+ */
 export const DEFAULT_FILTER_POLICY: FilterPolicy = {
   title: {
-    // Recall-first title gate. The title check
-    // is only the coarse "is this a product role at all?" net — ANY title with
-    // "product" passes (plus the PM shorthands "apm"/"pm,"), and the enrichment
-    // + candidate profile do the nuanced seniority/stage judgment. We deliberately
-    // accept product-adjacent noise (designer/marketing/counsel) at this bar; the
-    // scoring prompt is calibrated to rank those down.
-    include: ["product", "apm", "pm,"],
-    // No hard title exclusions: a blunt pre-filter was silently killing the
-    // founding / early-stage leadership tier. Leadership titles pass and are
-    // scored using the configured profile and directives.
+    include: [],
     hardExclude: [],
-    // Seniority/leadership terms flag `senior_title` so enrichment applies the
-    // configured calibration rather than dropping potentially relevant roles.
-    softExclude: [
-      "senior",
-      "sr.",
-      "lead",
-      "principal",
-      "staff",
-      "group product",
-      "head of",
-      "director",
-      "vp",
-      "vice president",
-      "chief",
-    ],
-    corePatterns: ["product\\s+manager"],
+    hardExcludePatterns: [],
+    hardExcludeFullTitle: [],
+    flagTerms: {},
+    contingentInclude: [],
+    wideNetTerms: [],
+    neverTerms: [],
+    coreTerms: [],
+    strictTerms: [],
+    softExclude: [],
+    corePatterns: [],
   },
   location: {
     remoteUs: "eligible",
-    // Illustrative vocabulary: the three entries document eligible,
-    // soft-preference, and exceptional-only matches; unlisted states use `otherUs`.
-    hybridOrOnsiteStates: {
-      CA: "eligible",
-      NY: "soft",
-      MA: "exceptional_only",
-    },
+    hybridOrOnsiteStates: {},
     otherUs: "ineligible",
     nonUs: "ineligible",
+    watchlistRelaxOtherUs: false,
+    countryCodes: ["US"],
   },
   employmentTypes: ["full_time"],
-  // Example thresholds: 6+ alerts immediately; 4-5 waits for the digest; an
-  // exceptional-only location must reach 9 for an immediate alert.
-  routing: { instantMin: 6, digestMin: 4, exceptionalOnlyMin: 9 },
+  routing: { instantMin: 7, digestMin: 4, exceptionalOnlyMin: 9 },
+  sourcing: DEFAULT_SOURCING_POLICY,
 };
 
 // ---------------------------------------------------------------------------
@@ -159,8 +289,6 @@ export const DEFAULT_FILTER_POLICY: FilterPolicy = {
 // ---------------------------------------------------------------------------
 
 export const seniorityPolicySchema = z.object({
-  escalateAccessibleRoles: z.boolean(),
-  accessiblePmMaxYears: z.number().int().min(1).max(50),
   smallCompanyCarveOut: z.boolean(),
   smallCompanyMaxEmployees: z
     .number()
@@ -175,8 +303,6 @@ export const seniorityPolicySchema = z.object({
 export type SeniorityPolicy = z.infer<typeof seniorityPolicySchema>;
 
 export const DEFAULT_SENIORITY_POLICY: SeniorityPolicy = {
-  escalateAccessibleRoles: true,
-  accessiblePmMaxYears: 5,
   smallCompanyCarveOut: true,
   smallCompanyMaxEmployees: 20,
 };
@@ -221,9 +347,13 @@ export const freshnessPolicySchema = z
 
 export type FreshnessPolicy = z.infer<typeof freshnessPolicySchema>;
 
-/** Shipping default: 48h hard ceiling and 24h instant ceiling. */
+/**
+ * Shipping default: 72h hard ceiling and 24h instant ceiling. 72 hours lets a
+ * posting published on Friday evening survive until Monday's first in-window
+ * poll when the schedule skips weekends.
+ */
 export const DEFAULT_FRESHNESS_POLICY: FreshnessPolicy = {
-  maxIngestAgeHours: 48,
+  maxIngestAgeHours: 72,
   instantMaxAgeHours: 24,
 };
 
@@ -238,10 +368,9 @@ export const DEFAULT_FRESHNESS_POLICY: FreshnessPolicy = {
 export const llmCapsSchema = z.object({
   classifierWeekly: z.number().int().positive(),
   enrichmentWeekly: z.number().int().positive(),
-  // The steering agent + the Letter Workspace chat both consume the `agent`
-  // kind (V5 §4.2). Weekly pool like the others. `.default()` keeps older
-  // stored rows (and the two-field save form) valid — they inherit this floor
-  // rather than failing validation.
+  // The steering agent consumes the `agent` kind (V5 §4.2). Weekly pool like
+  // the others. `.default()` keeps older stored rows (and the two-field save
+  // form) valid — they inherit this floor rather than failing validation.
   agentWeekly: z.number().int().positive().default(300),
 });
 
@@ -252,10 +381,6 @@ export const DEFAULT_LLM_CAPS: LlmCaps = {
   enrichmentWeekly: 350,
   agentWeekly: 300,
 };
-
-// ---------------------------------------------------------------------------
-// Enrichment output contract (§8)
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // LLM model selection (settings-configurable per PR-4)
@@ -275,13 +400,13 @@ export type LlmModels = z.infer<typeof llmModelsSchema>;
  * LLM_*_MODEL / LLM_*_EFFORT); this constant mirrors them for seeds/tests.
  */
 export const DEFAULT_LLM_MODELS: LlmModels = {
-  agent: "claude-sonnet-5",
-  enrichment: "claude-sonnet-5",
-  classifier: "claude-sonnet-5",
+  agent: "claude-sonnet-5-5",
+  enrichment: "claude-cli:sonnet",
+  classifier: "claude-cli:haiku",
 };
 
 // ---------------------------------------------------------------------------
-// Candidate profile (DB-backed; seeded from /operator/operator-profile.md)
+// Candidate profile (DB-backed; pushed from operator/local/operator-profile.md)
 // ---------------------------------------------------------------------------
 
 export const operatorProfileSchema = z.object({
@@ -291,29 +416,59 @@ export const operatorProfileSchema = z.object({
 
 export type OperatorProfile = z.infer<typeof operatorProfileSchema>;
 
+// ---------------------------------------------------------------------------
+// Enrichment output contract
+// ---------------------------------------------------------------------------
+
 /**
- * The hiring company's scale, extracted by enrichment from the posting text,
- * the company block, and general knowledge of well-known companies. "startup"
- * = genuinely small / seed-stage, or clearly the first/only product seat;
- * "large" =
- * big tech / public / enterprise / household-name established; "unknown" when
- * genuinely unsure. Scopes the accessible-PM escalation boost for senior
- * titles (routing.ts computeEscalation).
+ * The hiring company's scale, read from the posting, the company block and
+ * general knowledge of well-known companies. "startup" = genuinely small or
+ * seed-stage; "large" = big tech, public, enterprise or household-name;
+ * "unknown" when genuinely unsure. Persisted as a `company_scale_*` flag.
  */
 export const companyScaleSchema = z.enum(["startup", "midsize", "large", "unknown"]);
 export type CompanyScale = z.infer<typeof companyScaleSchema>;
 
+/**
+ * The enrichment output for a given set of tracks. Field order is
+ * load-bearing: structured output is generated in declaration order, so the
+ * model commits to the track, the company scale, every gate finding and the
+ * dealbreakers BEFORE it emits a number, which core/scoring-gates.ts then
+ * passes through a deterministic ceiling.
+ *
+ * `track` is an enum of the enabled track ids plus "none"; `dealbreakersHit`
+ * is an enum of the configured dealbreaker ids (a plain string list when none
+ * are configured, which the policy then ignores).
+ */
+export function buildEnrichmentOutputSchema(tracks: readonly Track[], globalDealbreakers: readonly Dealbreaker[] = []) {
+  const choices = [...enabledTrackIds(tracks), "none"];
+  const dealbreakers = dealbreakerIds(tracks, globalDealbreakers);
+  return z.object({
+    track: z.enum(choices as [string, ...string[]]),
+    companyScale: companyScaleSchema,
+    gates: gateBlockSchema,
+    dealbreakersHit:
+      dealbreakers.length > 0
+        ? z.array(z.enum(dealbreakers as [string, ...string[]]))
+        : z.array(z.string()),
+    score: z.number().int().min(1).max(10),
+    rationale: z.string().min(1), // at most 60 words by prompt contract; not enforced here
+    flags: z.array(z.string()),
+  });
+}
+
+/**
+ * The track-agnostic shape of an enrichment output, for code that stores or
+ * reads outputs without knowing the configured tracks (fixtures, evals).
+ */
 export const enrichmentOutputSchema = z.object({
-  score: z.number().int().min(1).max(10),
-  rationale: z.string().min(1), // ≤60 words by prompt contract; not enforced here
-  flags: z.array(z.string()),
-  /**
-   * The LOWER bound (in years) of any formal PM-experience requirement stated in
-   * the posting; null when none is stated. A factual extraction the deterministic
-   * router may use to escalate accessible product-manager roles.
-   */
-  minPmYearsRequired: z.number().int().min(0).nullable(),
+  track: z.string().min(1),
   companyScale: companyScaleSchema,
+  gates: gateBlockSchema,
+  dealbreakersHit: z.array(z.string()),
+  score: z.number().int().min(1).max(10),
+  rationale: z.string().min(1),
+  flags: z.array(z.string()),
 });
 
 export type EnrichmentOutput = z.infer<typeof enrichmentOutputSchema>;

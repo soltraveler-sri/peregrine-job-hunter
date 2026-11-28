@@ -1,0 +1,27 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Contract Machine Learning Engineer, Load Forecasting (6 months)",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "contract",
+    "compMin": 120,
+    "compMax": 140,
+    "compCurrency": "USD",
+    "compPeriod": "hour",
+    "descriptionHtml": "<p>Kestrelmoor sells grid-planning software to regional utilities. We are about 180 people.</p><h3>The engagement</h3><p>A six-month, fixed-term contract directly with Kestrelmoor (no agency). The deliverable is defined: rebuild our day-ahead load-forecasting model, put it into production with monitoring and a retraining schedule, and hand it over to our two in-house data scientists.</p><ul><li>Hierarchical time-series forecasting in Python.</li><li>Production model serving and monitoring.</li><li>40 hours per week, remote in the US, working with one team.</li></ul><p>Rate: $120 to $140 per hour.</p>"
+  },
+  "company": {
+    "name": "Kestrelmoor Grid Analytics",
+    "tier": "B",
+    "industryTags": [
+      "energy",
+      "b2b-saas"
+    ],
+    "stage": "Series B",
+    "notes": "About 180 employees."
+  }
+}

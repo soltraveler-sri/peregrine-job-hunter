@@ -40,7 +40,7 @@ export function Pill({
   );
 }
 
-/** Tier A reads as signal (priority cadence); tier B recedes. */
-export function TierPill({ tier }: { tier: "A" | "B" }) {
+/** Tier A reads as signal (priority cadence); tiers B and W recede. */
+export function TierPill({ tier }: { tier: "A" | "B" | "W" }) {
   return <Pill tone={tier === "A" ? "signal" : "neutral"}>Tier {tier}</Pill>;
 }

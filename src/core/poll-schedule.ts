@@ -3,9 +3,11 @@ import { z } from "zod";
 /**
  * Polling schedule: the cron only does real work during
  * the US business day and skips weekends by default. Boards are inventory —
- * a job posted overnight is still there when polling resumes — so this cuts
- * redundant board fetches / invocations without losing any postings; the §5.5
- * freshness gate still instant-alerts anything seen within 24h.
+ * a job posted overnight is usually still there when polling resumes — so this
+ * cuts redundant board fetches. A posting is picked up when the window reopens
+ * only while it is younger than the freshness ceiling (default 72 hours, which
+ * covers a weekend); the freshness gate still instant-alerts anything seen
+ * within 24h.
  *
  * Default window: 09:00–21:00 America/New_York = the start of the East-Coast
  * workday through 18:00 Pacific (close of the West-Coast workday). The window

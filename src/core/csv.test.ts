@@ -46,7 +46,7 @@ describe("parseCsvRecords", () => {
     const { readFileSync } = await import("node:fs");
     const text = readFileSync("fixtures/starter-watchlist.csv", "utf8");
     const records = parseCsvRecords(text);
-    expect(records).toHaveLength(6);
+    expect(records).toHaveLength(10);
     for (const record of records) {
       expect(record.name).toBeTruthy();
       expect(record.careers_url).toMatch(/^https:\/\//);
@@ -55,8 +55,17 @@ describe("parseCsvRecords", () => {
       expect(record.ats_slug).toBeTruthy();
     }
     const byAts = Object.groupBy(records, (r) => r.ats_type);
-    expect(byAts.greenhouse).toHaveLength(2);
+    expect(byAts.greenhouse).toHaveLength(5);
     expect(byAts.lever).toHaveLength(2);
-    expect(byAts.ashby).toHaveLength(2);
+    expect(byAts.ashby).toHaveLength(3);
+    // The URL shape each board adapter's resolver recognises.
+    for (const record of records) {
+      const expected = {
+        greenhouse: `https://boards.greenhouse.io/${record.ats_slug}`,
+        lever: `https://jobs.lever.co/${record.ats_slug}`,
+        ashby: `https://jobs.ashbyhq.com/${record.ats_slug}`,
+      }[record.ats_type as "greenhouse" | "lever" | "ashby"];
+      expect(record.careers_url).toBe(expected);
+    }
   });
 });

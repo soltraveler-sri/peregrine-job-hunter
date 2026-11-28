@@ -1,0 +1,21 @@
+{
+  "id": "multi-contract-engagement",
+  "strata": [
+    "contract",
+    "multi-track",
+    "track-routing",
+    "track-policy"
+  ],
+  "personas": [
+    "example",
+    "example-multi-track"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/multi-contract-engagement.json",
+    "titlePattern": "^Contract Machine Learning Engineer, Load Forecasting \\(6 months\\)$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

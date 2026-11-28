@@ -1,0 +1,19 @@
+{
+  "id": "adjacent-data-engineer",
+  "strata": [
+    "adjacent",
+    "data-engineer"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/adjacent-data-engineer.json",
+    "titlePattern": "^Senior Data Engineer, Analytics Platform$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  },
+  "note": "The example targeting does not admit this title; the case checks the scorer's judgment when broader targeting lets it through."
+}

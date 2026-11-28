@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { CompanyRecord } from "@/db/schema";
 import type { CanonicalJobPostingDraft, EmploymentType, WorkplaceType } from "@/core/types";
-import type { BoardAdapter, DetectResult, RawPosting } from "./types";
+import type { BoardAdapter, DetectResult, FetchHints, RawPosting } from "./types";
 import { fetchJson } from "./http";
+import { planDetailFetches } from "./detail-plan";
 
 /**
  * SmartRecruiters adapter (DESIGN-V2 §8).
@@ -19,6 +20,10 @@ import { fetchJson } from "./http";
  * descriptions via capped detail calls is a deliberate follow-up (it pairs with
  * the Workable adapter), since the list suffices for a functional adapter and
  * the title prescreen rejects most postings before a description would matter.
+ *
+ * That follow-up is done: the pipeline does not send an empty body to the
+ * model, so postings whose title could pass get a capped detail call
+ * (`detail-plan.ts`), carried over across polls.
  *
  * NOTE: the SmartRecruiters company identifier is CASE-SENSITIVE in the API
  * path ("Visa", "WesternDigital"), so the slug is never lowercased.
@@ -43,8 +48,33 @@ const srPostingSchema = z
     company: z.object({ identifier: z.string().nullish(), name: z.string().nullish() }).loose().nullish(),
     location: srLocationSchema.nullish(),
     typeOfEmployment: z.object({ id: z.string().nullish(), label: z.string().nullish() }).loose().nullish(),
+    /** Attached by fetchPostings from a capped detail call. */
+    _descriptionHtml: z.string().nullish(),
   })
   .loose();
+
+const srSectionSchema = z.object({ title: z.string().nullish(), text: z.string().nullish() }).loose();
+const srDetailSchema = z
+  .object({
+    jobAd: z
+      .object({ sections: z.record(z.string(), srSectionSchema.nullish()).nullish() })
+      .loose()
+      .nullish(),
+  })
+  .loose();
+
+/** The detail's `jobAd.sections`, in reading order, as one HTML body. */
+export function smartRecruitersDescription(detail: unknown): string {
+  const parsed = srDetailSchema.safeParse(detail);
+  const sections = parsed.success ? (parsed.data.jobAd?.sections ?? {}) : {};
+  const order = ["companyDescription", "jobDescription", "qualifications", "additionalInformation"];
+  const keys = [...order.filter((k) => k in sections), ...Object.keys(sections).filter((k) => !order.includes(k))];
+  return keys
+    .map((key) => sections[key])
+    .filter((section) => section?.text?.trim())
+    .map((section) => `${section!.title ? `<h3>${section!.title}</h3>` : ""}${section!.text}`)
+    .join("\n");
+}
 
 const srListSchema = z.object({ content: z.array(z.unknown()) }).loose();
 
@@ -82,11 +112,34 @@ export const smartrecruitersAdapter: BoardAdapter = {
     };
   },
 
-  async fetchPostings(company: CompanyRecord): Promise<RawPosting[]> {
+  async fetchPostings(company: CompanyRecord, deadlineMs?: number, hints?: FetchHints): Promise<RawPosting[]> {
     if (!company.atsSlug) throw new Error(`company ${company.name} has no atsSlug`);
-    const url = `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(company.atsSlug)}/postings?limit=100`;
-    const body = srListSchema.parse(await fetchJson(url));
-    return body.content;
+    const base = `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(company.atsSlug)}/postings`;
+    const body = srListSchema.parse(await fetchJson(`${base}?limit=100`));
+    const postings = body.content.flatMap((raw) => {
+      const parsed = srPostingSchema.safeParse(raw);
+      return parsed.success ? [{ raw: raw as Record<string, unknown>, posting: parsed.data }] : [];
+    });
+    const identifier = (p: (typeof postings)[number]["posting"]) => p.company?.identifier ?? company.atsSlug;
+    const queue = planDetailFetches(
+      postings.map(({ posting }) => ({
+        title: posting.name,
+        applyUrl: `https://jobs.smartrecruiters.com/${identifier(posting)}/${posting.id}`,
+      })),
+      hints,
+    );
+    for (const index of queue) {
+      if (deadlineMs != null && Date.now() >= deadlineMs) break;
+      try {
+        const detail = await fetchJson(`${base}/${encodeURIComponent(postings[index].posting.id)}`);
+        postings[index].raw._descriptionHtml = smartRecruitersDescription(detail);
+      } catch {
+        // No body this poll; the row is held and retried next poll.
+      }
+    }
+    // Malformed rows are returned as they came, for normalize to reject.
+    const byRaw = new Set(postings.map((p) => p.raw));
+    return [...postings.map((p) => p.raw), ...body.content.filter((raw) => !byRaw.has(raw as Record<string, unknown>))];
   },
 
   normalize(raw: RawPosting, company: CompanyRecord): CanonicalJobPostingDraft {
@@ -109,7 +162,7 @@ export const smartrecruitersAdapter: BoardAdapter = {
       locations,
       workplaceType,
       employmentType: mapEmployment(posting.typeOfEmployment?.label),
-      descriptionHtml: "", // list-only; descriptions via capped detail are a follow-up (§8)
+      descriptionHtml: posting._descriptionHtml ?? "",
       // Stable, slug-free posting URL → consistent fingerprint for dedup.
       applyUrl: `https://jobs.smartrecruiters.com/${identifier}/${posting.id}`,
       postedAt: toIsoOffset(posting.releasedDate),
@@ -117,3 +170,18 @@ export const smartrecruitersAdapter: BoardAdapter = {
     };
   },
 };
+
+/** One posting's description from its stored apply URL. */
+export async function fetchSmartRecruitersDescription(applyUrl: string): Promise<string | null> {
+  const match = /^https:\/\/jobs\.smartrecruiters\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9-]+)/.exec(applyUrl);
+  if (!match) return null;
+  try {
+    const detail = await fetchJson(
+      `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(match[1])}/postings/${encodeURIComponent(match[2])}`,
+    );
+    const body = smartRecruitersDescription(detail);
+    return body.trim() ? body : null;
+  } catch {
+    return null;
+  }
+}

@@ -4,7 +4,7 @@ import { runPoll } from "@/core/pipeline";
 import { buildPollHooks } from "@/llm/poll-hooks";
 
 /**
- * Poll endpoint (DESIGN.md §8), hit by Vercel Cron every 10 minutes.
+ * Poll endpoint (docs/history/DESIGN.md §8), hit by Vercel Cron every 10 minutes.
  * Secured by CRON_SECRET; idempotent and safe under overlapping invocations
  * (poll_runs-based in-progress guard inside runPoll).
  */
@@ -19,9 +19,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  // Polling schedule (operator-configured): outside the business-hours window
-  // or on weekends, skip without polling — boards are inventory, so no posting
-  // is lost (it's ingested when the window reopens). `?force` bypasses for
+  // Polling schedule (user-configured): outside the poll window, or on
+  // weekends when they are off, skip without polling. A posting published
+  // while the window is closed is ingested when it reopens only if it is
+  // still on the board and younger than the freshness ceiling
+  // (maxIngestAgeHours); older ones are recorded as stale and never scored,
+  // so a long closed stretch can drop postings. `?force` bypasses for
   // manual triggers (the dashboard "Poll now" calls runPoll directly, so it is
   // never gated). Cheap and runPoll-free, so it never touches the DB.
   if (!new URL(request.url).searchParams.has("force")) {

@@ -1,0 +1,18 @@
+{
+  "id": "gate-hybrid-onsite",
+  "strata": [
+    "gate",
+    "remote-hybrid"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/gate-hybrid-onsite.json",
+    "titlePattern": "^Senior Machine Learning Engineer, Routing Optimization$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

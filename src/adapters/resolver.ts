@@ -3,7 +3,7 @@ import { ensureAdaptersRegistered, listAdapters } from "./index";
 import { AdapterHttpError, fetchJson, USER_AGENT, FETCH_TIMEOUT_MS } from "./http";
 
 /**
- * ATS resolver (DESIGN.md §5.2): given a company name and/or careers URL,
+ * ATS resolver (docs/history/DESIGN.md §5.2): given a company name and/or careers URL,
  * determine (atsType, atsSlug).
  *
  *   1. Direct ATS URL → adapter.detect (high confidence)
@@ -146,7 +146,7 @@ export function candidateSlugs(name: string): string[] {
 /**
  * Candidate board slugs derived from the careers-url DOMAIN, not the display
  * name — many boards key off the domain ("varomoney.com" → `varomoney`, which
- * "Varo" alone never generates). Also de-glues marketing prefixes
+ * "Varo" alone never generates). Also de-glues careers-site prefixes
  * ("lifeatcanva.com" → `canva`). Additive: wrong guesses just fail the probe.
  */
 /**

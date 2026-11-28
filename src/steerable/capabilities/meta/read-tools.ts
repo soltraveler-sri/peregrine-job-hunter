@@ -20,7 +20,7 @@ const COMPANY_STATUSES = [
   "discovered",
   "ignored",
 ] as const;
-const COMPANY_TIERS = ["A", "B"] as const;
+const COMPANY_TIERS = ["A", "B", "W"] as const;
 
 export const jobsListOpportunitiesParams = strictZodSchema(
   z

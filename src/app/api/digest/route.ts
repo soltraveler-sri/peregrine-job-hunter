@@ -3,7 +3,7 @@ import { requireEnv } from "@/env";
 import { runDigest } from "@/notify/digest";
 
 /**
- * Digest endpoint (DESIGN.md §8), hit by the second Vercel Cron on a frequent
+ * Digest endpoint (docs/history/DESIGN.md §8), hit by the second Vercel Cron on a frequent
  * intraday cadence (every ~30m in-window) so digest-band jobs ship within ~an
  * hour of posting. Same CRON_SECRET contract as /api/poll.
  */

@@ -3,9 +3,10 @@
 > **This app is a Steerable App: minimal conformance to Steerable Apps v0.1.**
 
 - **Scope of the claim:** the authenticated dashboard's steering integration (`src/steerable/**`, `src/core/mutations/**`, `src/app/api/steer/**`, `src/components/steer/**`, ledger tables in `src/db/schema.ts`, fixtures in `evals/steerable/**`). Door two (external agent bridge) is not exposed; context ladder rungs 3–4 (annotated DOM / vision) are forbidden by policy. A `full`-level claim is not made.
-- **Plan of record:** [STEERABLE_INTEGRATION.md](../STEERABLE_INTEGRATION.md) (fit verdict, capability inventory, exclusions with reasons, posture rationale).
+- **Plan of record:** [STEERABLE_INTEGRATION.md](./history/STEERABLE_INTEGRATION.md) (historical: fit verdict, capability inventory, exclusions with reasons, posture rationale).
 - **Spec version:** Steerable Apps draft v0.1 (reference checkout `github.com/soltraveler-sri/Steerable-Protocol` @ `0560965`).
 - **Claim date:** 2026-07-11.
+- **Currency:** the audit and the live verification below ran on an earlier build. Features removed since then (the letter workspace and the apply desk) are no longer part of the app; the current capability list is `src/steerable/capabilities/meta/actions.ts`, and `npm run evals:steerable` re-checks the deterministic fixtures against it.
 
 ## Audit
 

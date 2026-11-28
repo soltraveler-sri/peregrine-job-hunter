@@ -1,10 +1,12 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { ashbyAdapter } from "@/adapters/ashby";
 import { greenhouseAdapter } from "@/adapters/greenhouse";
 import { leverAdapter } from "@/adapters/lever";
 import { theirstackAdapter } from "@/adapters/theirstack";
 import type { RawPosting } from "@/adapters/types";
+import { hasDescriptionText } from "@/core/body-rule";
+import { detectEmploymentTerms } from "@/core/employment-terms";
 import { applyFilter } from "@/core/filter";
 import { normalizeJob } from "@/core/normalize";
 import type { FilterPolicy } from "@/core/types";
@@ -34,6 +36,8 @@ function parseJsonFile(path: string): unknown {
 }
 
 export function loadCaseDefinitions(casesDir = DEFAULT_CASES_DIR): EnrichmentCase[] {
+  // No corpus yet is a valid state: the harness then has nothing to run.
+  if (!existsSync(casesDir)) return [];
   const definitions = readdirSync(casesDir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
     .map((entry) => enrichmentCaseSchema.parse(parseJsonFile(resolve(casesDir, entry.name))))
@@ -126,17 +130,23 @@ async function finalizeResolved(
     compMin?: number | null;
     compMax?: number | null;
     compCurrency?: string | null;
+    compPeriod?: string | null;
     descriptionHtml: string;
+    applyUrl?: string;
   },
   company: CompanyContext,
   fixtureProvenance: ResolvedEnrichmentCase["fixtureProvenance"],
 ): Promise<ResolvedEnrichmentCase> {
+  // The same deterministic stages, inputs and evidence flags the pipeline
+  // gives the scorer (core/pipeline.ts), minus the board and freshness checks
+  // a committed fixture cannot have.
   const normalization = await normalizeJob(
     {
       title: draft.title,
       locations: draft.locations,
       workplaceType: draft.workplaceType,
       descriptionHtml: draft.descriptionHtml,
+      compCurrency: draft.compCurrency,
     },
     filterPolicy,
   );
@@ -145,23 +155,38 @@ async function finalizeResolved(
       title: draft.title,
       employmentType: draft.employmentType,
       locationEligibility: normalization.locationEligibility,
+      descriptionHtml: draft.descriptionHtml,
+      workplaceType: draft.workplaceType,
     },
     filterPolicy,
   );
+  const evidenceFlags = [
+    ...detectEmploymentTerms({
+      title: draft.title,
+      descriptionHtml: draft.descriptionHtml,
+      employmentType: draft.employmentType,
+    }),
+    ...(hasDescriptionText(draft.descriptionHtml) ? [] : ["no_body"]),
+  ];
   return {
     definition,
     job: {
       title: draft.title,
+      // Synthetic cases carry no apply URL. An employer-board placeholder keeps
+      // the board-verification gate out of the way of a scoring eval, which is
+      // measuring calibration rather than verifiability.
+      applyUrl: draft.applyUrl ?? "https://boards.greenhouse.io/evalco/jobs/1",
       locations: draft.locations,
       workplaceType: normalization.workplaceType,
       locationEligibility: normalization.locationEligibility,
       compMin: draft.compMin,
       compMax: draft.compMax,
       compCurrency: draft.compCurrency,
+      compPeriod: draft.compPeriod ?? null,
       descriptionHtml: draft.descriptionHtml,
     },
     company,
-    pipelineFlags: filter.flags,
+    pipelineFlags: [...filter.flags, ...normalization.locationFlags, ...evidenceFlags],
     filterOutcome: filter.outcome,
     fixtureProvenance,
     fixtureRef: definition.source.fixture,

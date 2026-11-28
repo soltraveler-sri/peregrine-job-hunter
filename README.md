@@ -1,159 +1,246 @@
 # Peregrine
 
-Peregrine is a personal, AI-native job-market instrument built to decide what deserves attention, not merely collect postings. Every weekday it watches the market through multiple board and feed adapters, applies deterministic freshness and policy filters, scores qualified roles against a database-backed candidate profile and explicit scoring directives, and routes each result to an instant Slack alert, a digest, or silence. When a role is worth pursuing, a Letter Workspace drafts a cover letter with the candidate in chat—grounded in their uploaded materials and custom instructions—and exposes the product through a conforming Steerable Apps integration with policy gates, a durable action ledger, and executable undo.
+Peregrine watches the job boards of companies you choose, plus a few job feeds, and tells
+you about the postings worth your time. Every new posting that passes your title, location
+and freshness rules is read by a model against your own profile and scored from 1 to 10.
+Strong matches reach Slack within minutes; good ones arrive in a twice-hourly digest; the
+rest stay searchable in a local dashboard. It runs on your own machine and, by default,
+scores with your Claude Code subscription, so no API key is needed.
 
-## What it does
+## Quick start with Claude Code
 
-The product is deliberately opinionated about interruption, cost, and evidence. Its main design work lives in the thresholds and boundaries: which uncertainty merits a model call, what score earns a phone notification, when an old posting is no longer urgent, and which actions can honestly be reversed.
+```bash
+mkdir -p ~/code && cd ~/code
+git clone https://github.com/soltraveler-sri/peregrine-job-hunter.git && cd peregrine-job-hunter
+claude
+```
 
-### Watch, normalize, and filter
+Clone into a plain folder such as `~/code`: on macOS, privacy protection can stop a
+background service from reading `~/Documents`, `~/Desktop`, `~/Downloads` and iCloud Drive.
 
-Board and feed adapters translate provider-specific payloads into one canonical posting shape. Deterministic title, location, employment-type, deduplication, and freshness rules run before probabilistic work. A malformed posting is isolated; a failing source does not stop the rest of a poll; a first poll cannot flood the system with an old back catalog.
+Then say: **"set up Peregrine"**. Claude Code runs the `peregrine-setup` skill: it checks
+the prerequisites, sets up the database, interviews you for your profile and targeting,
+connects Slack, runs a first poll and installs the background service. Afterwards, ask it
+to "review my matches", "tune Peregrine", "draft a cover letter for <job>" or "check
+Peregrine's health".
 
-### Score against explicit judgment
-
-Qualified postings are enriched against a DB-backed profile, an editable scoring-directives document, and structured policies. The output contract includes a calibrated 1–10 score, a short rationale, extraction facts, and flags. Daily classifier and enrichment caps are enforced in the database, so serverless restarts cannot reset the budget.
-
-### Route attention, not inventory
-
-Routing combines score bands with location policy, freshness, seniority context, and cost-cap outcomes. High-fit, fresh roles can alert immediately; worthwhile roles collect in a digest; low-signal roles remain searchable without asking for attention. Slack delivery is idempotent at the database boundary, and failed sends remain retriable.
-
-### Draft cover letters with the candidate, from real materials
-
-The Letter Workspace is a chat surface for authoring a cover letter for one connected job. The candidate keeps a small context library—resume, cover-letter examples, portfolio, style guide—and custom instructions that apply to every conversation. The model drafts *with* the user against those materials, revising in chat; nothing is sent until the user approves and attaches the draft to the job, where it travels with the target everywhere.
-
-### Steer the product in natural language
-
-The authenticated dashboard implements the Minimal conformance level of the Steerable Apps draft protocol. Natural-language requests resolve through a typed capability registry and explicit policy decisions. Mutations are recorded before execution, reversible actions carry executable inverses or snapshots, and irreversible or quota-consuming actions say so before they run. See [the conformance report](./docs/STEERABLE_CONFORMANCE.md) and [integration plan](./STEERABLE_INTEGRATION.md).
-
-### Measure model quality
-
-Offline tests pin deterministic behavior. Separate eval harnesses measure the judgment surfaces that unit tests cannot: enrichment quality across model/effort arms and deterministic steering behavior across routing, policy, reversibility, cross-surface, and context fixtures.
-
-## Product tour
-
-<!-- Screenshot capture requirements:
-- docs/screenshots/intercepts.png — Show the authenticated Intercepts surface with all attention-temperature columns visible, several scored role cards, freshness/route signals, and no personal or live-company data.
-- docs/screenshots/opportunity-detail.png — Show one fictional opportunity detail with score, concise rationale, extraction facts, route/freshness state, and any attached workspace cover-letter draft.
-- docs/screenshots/steering-undo.png — Show the steering panel after a reversible multi-step request, including typed action activity, the policy decision, and a visible successful Undo all result.
-- docs/screenshots/ops.png — Show the Ops surface with adapter/pipeline health, recent run telemetry, freshness evidence, and model-cap usage using sanitized fixture data.
--->
-
-![Intercepts dashboard placeholder](docs/screenshots/intercepts.png)
-
-![Opportunity detail placeholder](docs/screenshots/opportunity-detail.png)
-
-![Steering and undo placeholder](docs/screenshots/steering-undo.png)
-
-![Operations dashboard placeholder](docs/screenshots/ops.png)
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-  C[Weekday schedule] --> A[Board + feed adapters]
-  A --> N[Canonical normalize + dedupe]
-  N --> F[Freshness + deterministic filter]
-  F --> E[Model enrichment]
-  P[(Profile + directives + policies)] --> E
-  E --> R[Cost + freshness + routing gates]
-  R -->|instant| I[Slack alert]
-  R -->|digest| D[Slack digest]
-  R -->|none| S[Searchable silence]
-
-  U[Natural-language request] --> G[Typed capability registry + policy]
-  G --> X[Read or execute]
-  X --> L[(Durable ledger + undo)]
-  X -. steers .-> F
-  X -. steers .-> P
+  S[Scheduler<br/>every 10 min] --> A[Company boards + job feeds]
+  A --> N[Normalize + dedupe]
+  N --> F[Title, location, freshness<br/>and blocklist rules]
+  F -->|passes| E[Model reads the posting:<br/>track, findings, fit score]
+  P[(Profile, tracks,<br/>gate policy)] --> E
+  E --> G[Gate policy: ceilings<br/>and adjustments]
+  G -->|high| I[Instant Slack alert]
+  G -->|medium| D[Slack digest]
+  G -->|low| Q[Dashboard only]
 ```
 
-The provider-aware code ends at the adapter boundary. Downstream filtering, enrichment, routing, notification, and steering operate on canonical types and DB-backed configuration.
+- **Sources.** Company boards on Greenhouse, Lever, Ashby, SmartRecruiters, Breezy and
+  Workday (the watchlist), plus feeds: Jobicy (free, on by default), TheirStack (paid,
+  optional), Remote Rocketship and hiring.cafe (off until configured; see
+  [Other feeds](#other-feeds)).
+- **Deterministic filters first.** Titles, excluded titles, location eligibility,
+  employment type, posting age, duplicates and blocked employers are decided by rules, so
+  no model call is spent on a posting that cannot fit. A company's back catalogue is
+  recorded on its first poll but not scored.
+- **Gates first, then a score.** For each remaining posting the model records findings of
+  fact (remote or not, agency or in-house, people management, travel, pay, your
+  dealbreakers, which track it belongs to) and only then a fit score. A deterministic
+  policy turns the findings into ceilings, so an on-site role or a dealbreaker cannot be
+  argued into a high score. Both numbers are kept, with a written rationale.
+- **Routing.** Scores at or above the instant threshold (default 7) alert at once, after a
+  second reading; scores at or above the digest threshold (default 4) go into the digest;
+  the rest are stored quietly.
 
-## Scope
+## Tracks
 
-Peregrine is a single-user product, not a multi-tenant recruiting platform. Its password/OAuth gate, policies, action ledger, and letter context library are designed for one trusted user. The location model and shipped feed defaults are scoped to the US job market; internationalization would require deliberate schema and policy work, not a label change.
+A track is a kind of job you are after, with its own description, what makes a role
+excellent on it, soft negatives, a priority, alert thresholds and dealbreakers. The default
+is a single track, so you never have to design tracks to get started. Define several when
+you want different roles judged differently, for example "applied ML" as your priority and
+"analytics engineering" as a fallback with a higher alert bar. The model assigns each
+posting to one track (or none); Slack groups the digest by track when there is more than
+one. Format and examples: [`operator/README.md`](./operator/README.md) and
+[`operator/examples/tracks.multi.example.json`](./operator/examples/tracks.multi.example.json).
 
-It is built for one user, engineered like a product: explicit budgets, observable failure states, idempotent delivery, bounded work, honest reversibility, and measured model behavior.
+## Running it
 
-## Quickstart
+**Local-first is recommended.** The dashboard (`next start`), the scheduler and Postgres
+run on your machine:
 
-Prerequisites: Node.js 20.9 or newer, npm, and a Neon Postgres database. The starter watchlist import resolves public job-board URLs, so that seed step needs outbound network access.
+- `npm run local` runs the dashboard and scheduler as one process (building first if
+  needed). Use a terminal tab or tmux.
+- `npm run service:install` installs it as a background service that starts at login and
+  restarts on failure: a LaunchAgent on macOS (logs in `~/Library/Logs/peregrine*.log`) or
+  a systemd user unit on Linux (`journalctl --user -u peregrine`).
+  `npm run service:uninstall` removes it.
+
+Why local: scoring runs through the `claude` CLI on your Claude Code subscription, which a
+hosted server does not have; and Vercel's free plan runs cron jobs at most once a day,
+while Peregrine polls every 10 minutes within your poll window. The dashboard listens on
+`127.0.0.1:3000` (set `PORT` to change it) behind a password.
+
+The scheduler sends a poll every 10 minutes, the digest at :05 and :35, and a heartbeat at
+03:00 UTC. Polls do work only inside the poll window (default 9:00 to 21:00
+America/New_York on weekdays; change it with `npm run schedule -- set --timezone <tz>
+--start <h> --end <h>` or in the dashboard's Settings).
+
+## Hosted alternative
+
+Peregrine also runs on Vercel with a hosted Postgres:
+
+1. A Vercel project on a **Pro** plan (the crons in [`vercel.json`](./vercel.json) run
+   every 10 minutes and twice an hour; the free plan allows once a day) and a Neon database.
+2. Environment variables: `DATABASE_URL`, `DASHBOARD_PASSWORD`, `CRON_SECRET`, plus API
+   models for the slots, since there is no `claude` CLI on Vercel:
+   `LLM_ENRICHMENT_MODEL` and `LLM_CLASSIFIER_MODEL` set to Anthropic API models (with
+   `ANTHROPIC_API_KEY`) or OpenAI models (`gpt-*`, with `OPENAI_API_KEY`).
+3. Run `npm run db:migrate`, the seeds and `npm run config:push` from your machine
+   against the production `DATABASE_URL`. The build does not migrate.
+
+Vercel Cron sends the `CRON_SECRET` bearer header itself. The cron hours in `vercel.json`
+are UTC and tuned for US Eastern: hours `13-23,0-1` UTC run from 9:00 to about 22:00
+Eastern in summer (8:00 to about 21:00 in winter). The app still skips polls outside the poll window set in
+Settings, so the crons only bound it; edit the hours for another timezone.
+
+## Configuration files
+
+Your configuration lives in `operator/local/` (gitignored); `operator/examples/` holds a
+fictional example of each file. The database is the runtime source of truth, and the
+dashboard's Settings page edits the same values.
+
+| File | What it controls |
+| --- | --- |
+| `operator-profile.md` | Who you are, what you want and do not want. The scorer reads it whole. Required. |
+| `targeting.json` | Titles to include and exclude, location rules, employment types, alert thresholds, feed options. Required. |
+| `tracks.json` | Your tracks (optional; default one). |
+| `gate-policy.json` | Dealbreakers, pay floor, what each finding costs (optional; defaults suit a remote search). |
+| `scoring-directives.md` | Optional calibration of the score. |
+| `blocklist.json` | Employers dropped before any model call (optional; replaces the default list). |
+
+```bash
+npm run config:validate   # check the files; never touches the database
+npm run config:push       # write them to the database (refuses to overwrite dashboard edits without --force)
+npm run config:pull       # write the database values back to files (refuses to overwrite unpushed edits)
+```
+
+Every field is documented in [`operator/README.md`](./operator/README.md). Secrets and
+connection settings live in `.env.local`; see [`.env.example`](./.env.example).
+
+## Slack
+
+Create an app at [api.slack.com/apps](https://api.slack.com/apps) (From scratch), turn on
+**Incoming Webhooks**, add a webhook to a channel, and put its URL in `SLACK_WEBHOOK_URL`
+(`npm run env:set -- SLACK_WEBHOOK_URL --clipboard` stores it without printing it).
+`npm run doctor -- --slack-test` sends a test message. Instant alerts, the digest and a
+daily heartbeat use it. Alternatively, a bot token (`SLACK_BOT_TOKEN`, `chat:write` scope)
+posts to a channel id saved in Settings. Without Slack, matches are in the dashboard only.
+
+## TheirStack
+
+[TheirStack](https://theirstack.com) is a job-search API across many boards; Peregrine uses
+it to find matching roles at companies outside your watchlist. It bills one credit per
+posting returned, and its free plan includes a small monthly allowance (see
+[its pricing](https://theirstack.com/en/pricing)). With `THEIRSTACK_API_KEY` set, two feeds
+are used: a general search and one for watchlist companies whose boards cannot be polled
+directly. `npm run feeds -- list` shows each feed's worst-case credits per month under your
+poll window; `npm run feeds -- set theirstack --credit-budget 5 --interval 720` lowers it.
+Without a key the TheirStack feeds stay disabled and make no requests.
+
+## Other feeds
+
+- **Remote Rocketship** (free remote board): list the category pages to read in
+  `targeting.json` under `sourcing.remoteRocketshipPages`, as paths on remoterocketship.com
+  (`"/jobs/<category>/"`, optionally with its filter query string) or full URLs there, then
+  `npm run config:push`. The feed turns on when the list goes from empty to non-empty and
+  off when it is emptied again.
+- **hiring.cafe**: seeded disabled. Turn it on with `npm run feeds -- enable hiringcafe`
+  (off again with `disable`). It has no official API, and its adapter has not been verified
+  against the live endpoint, which has refused unauthenticated requests; expect fetch
+  errors in `npm run feeds -- list` until that is resolved.
+
+## Model usage and cost
+
+| Slot | Default | Used for |
+| --- | --- | --- |
+| enrichment | `claude-cli:sonnet`, medium effort | scoring each posting that passes the filters |
+| classifier | `claude-cli:haiku`, low effort | location questions the rules cannot settle, CSV column mapping, the dashboard's steering router |
+| agent | `claude-sonnet-5-5` (API) | the dashboard's multi-step steering requests; needs `ANTHROPIC_API_KEY`, everything else works without it |
+
+`claude-cli:*` models run through the `claude` CLI on your subscription and count against
+its usage limits; when a limit is hit, scoring is deferred and retried later. Override any
+slot with `LLM_<SLOT>_MODEL` / `LLM_<SLOT>_EFFORT`. Usage is bounded by weekly caps
+(default 350 scoring and 400 classifier calls, editable in Settings) and mostly by your
+targeting: a model call is made only for postings that pass the deterministic rules, and an
+instant candidate is read twice. `npm run poll:once -- --dry-run` gives an estimate of the
+scoring calls a poll would make (deterministic rules only, at most 5 boards unless
+`--companies all`; feeds are skipped); `npm run jobs -- stats` shows where postings went.
+
+## Manual setup without Claude Code
+
+Prerequisites: Node.js 20.9+, Postgres (local, Docker or Neon), and the `claude` CLI logged
+in (or API models, see above).
 
 ```bash
 npm ci
-cp .env.example .env.local
-```
-
-Set these values in `.env.local` before continuing:
-
-- `DATABASE_URL` — required for migrations, seeds, the dashboard, and runtime data. Neon URLs use the serverless HTTP driver; any other Postgres (including a local `postgresql://localhost:5432/peregrine`) automatically uses node-postgres.
-- `DASHBOARD_PASSWORD` — required for password login.
-- `ANTHROPIC_API_KEY` — required for the default models. Every model slot is env-configurable (`LLM_{AGENT,ENRICHMENT,CLASSIFIER}_{MODEL,EFFORT}`), and the enrichment and classifier slots accept OpenAI models too (e.g. `LLM_ENRICHMENT_MODEL=gpt-5.6-terra` with `OPENAI_API_KEY`). The steering agent slot currently requires an Anthropic model — misconfiguring it fails with a clear message rather than degrading silently.
-
-Initialize a fresh database in this order:
-
-```bash
+cp .env.example .env.local                  # then fill DATABASE_URL
+npm run env:set -- DASHBOARD_PASSWORD --generate 16
+npm run env:set -- CRON_SECRET --generate
 npm run db:migrate
 npm run db:seed-settings
-npm run seed:feeds
-npm run seed:watchlist -- fixtures/starter-watchlist.csv
-npm run profile:push
-npm run scoring-directives:push
+npm run seed:feeds                          # after THEIRSTACK_API_KEY, if you use it
+mkdir -p operator/local && cp operator/examples/* operator/local/   # then rewrite them
+npm run config:validate && npm run config:push
+npm run seed:watchlist -- fixtures/starter-watchlist.csv   # or your own CSV
+npm run doctor
+npm run poll:once -- --dry-run
+npm run local                               # or: npm run service:install
 ```
 
-The settings, feed, and watchlist seeds are insert-safe. `profile:push` and `scoring-directives:push` intentionally refuse to overwrite an existing DB-edited value unless you pass `--force`.
+Open http://localhost:3000/login and sign in with `DASHBOARD_PASSWORD`.
 
-Start the app and open [http://localhost:3000/login](http://localhost:3000/login):
+Other commands: `npm run jobs -- list|show|status|stats|rescore`, `npm run feeds`,
+`npm run poll:once`, `npm run replay` (re-run the filters over stored postings),
+`npm run surface:existing` (send a new company's already-open roles to the digest).
+
+## Troubleshooting
+
+Start with `npm run doctor`: each failing line says what to do next.
+
+- **No database / migrations pending**: start Postgres, check `DATABASE_URL`, run
+  `npm run db:migrate`.
+- **Nothing is scored**: the profile is missing or still a stub, the `claude` CLI is not
+  logged in, or a weekly cap is reached. `npm run doctor` shows which.
+- **The service runs but scoring is deferred**: a service does not inherit your shell's
+  PATH. Reinstall it from a shell where `command -v claude` works, or set `CLAUDE_BIN`.
+- **No alerts**: check Slack with `npm run doctor -- --slack-test`, the poll window in
+  Settings, and the thresholds in `targeting.json`. `npm run jobs -- stats` shows whether
+  postings are being filtered out or scored low.
+- **A company is never polled**: its board could not be resolved; retry from the dashboard's
+  Watchlist page with the right ATS and slug.
+- **After editing `.env.local`**: restart the service (`npm run service:install` again, or
+  stop and start `npm run local`).
+
+## Development
 
 ```bash
-npm run dev
+npx tsc --noEmit
+npm run lint
+npx vitest run        # offline: no database, network or model calls
+npm run build
 ```
 
-Log in with `DASHBOARD_PASSWORD`.
-
-### Optional integrations and graceful degradation
-
-- `SLACK_WEBHOOK_URL`: without it, the pipeline still filters, scores, routes, and stores jobs. Instant sends return `not_configured`; digests are skipped without marking candidates sent, so the dashboard remains the review surface.
-- `SLACK_BOT_TOKEN` + `SLACK_SIGNING_SECRET`: the optional Slack app for the interactive cover-letter flow (see below). Absent, alerts keep using the incoming webhook and the Settings toggle stays disabled — nothing about the alert path changes.
-- `THEIRSTACK_API_KEY`: without it, the seeded TheirStack sources remain visible but disabled. The adapter is soft-skipped with no request, cost, or failure increment; board adapters and other enabled feeds continue.
-- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_ALLOWED_EMAILS`: Google login appears only when all three are set. Password login remains available when they are absent.
-- `CRON_SECRET`: local dashboard use does not need it, but `/api/poll`, `/api/digest`, and `/api/heartbeat` require `Authorization: Bearer $CRON_SECRET`. Set it in Vercel for scheduled operation.
-
-Vercel reads the three schedules in [`vercel.json`](./vercel.json). Add `DATABASE_URL`, `DASHBOARD_PASSWORD`, `ANTHROPIC_API_KEY`, and `CRON_SECRET` to the project; add Slack, TheirStack, or Google OAuth values only for the integrations you intend to use. Vercel Cron supplies the bearer header automatically when `CRON_SECRET` is configured.
-
-### Slack app setup (interactive cover letters)
-
-The instant-alert webhook cannot do buttons, threads, or file uploads, so the interactive cover-letter flow (draft → revise → approve, entirely inside a Slack thread) needs a real Slack app. It is entirely optional and **off by default** — without it, alerts keep using the incoming webhook unchanged.
-
-1. **Create an app** at [api.slack.com/apps](https://api.slack.com/apps) → *From scratch*, in your workspace.
-2. **Bot token scopes** (OAuth & Permissions): `chat:write` (post alerts, threaded replies), `files:write` (upload the letter document), and `channels:history` (read thread replies in a public alert channel; use `groups:history` for a private channel). Install the app and copy the **Bot User OAuth Token** (`xoxb-…`) into `SLACK_BOT_TOKEN`.
-3. **Signing secret**: from *Basic Information → App Credentials*, copy the **Signing Secret** into `SLACK_SIGNING_SECRET`. Both endpoints verify every request's HMAC signature against it (raw body, `v0` scheme, 300s replay window).
-4. **Interactivity & Shortcuts**: enable it and set the Request URL to `https://<your-app>/api/slack/interactions`.
-5. **Event Subscriptions**: enable it, set the Request URL to `https://<your-app>/api/slack/events` (it answers Slack's `url_verification` challenge), and subscribe to the bot event `message.channels` (or `message.groups` for a private channel).
-6. **Invite the bot** to your alert channel and copy that channel's id (e.g. `C0123ABCD`).
-7. In Peregrine **Settings → Slack cover letter**, paste the channel id and turn the toggle **on**. From then on, instant alerts post via the bot to that channel (with a thread anchor) and carry a **Cover letter** button; digests and the heartbeat also prefer the bot path, falling back to the webhook when it isn't configured. The `APP_BASE_URL` env var (optional) sets the absolute link the bot posts back for the approved letter.
-
-Turning the toggle off, or removing the bot token, restores the exact webhook alert behavior.
-
-### Running entirely on localhost (no Vercel)
-
-Nothing in the pipeline requires Vercel — it provides hosting and cron ticks, and both are replaceable locally:
-
-1. Point `DATABASE_URL` at any Postgres (a local instance or Docker container works; the node-postgres driver is selected automatically for non-Neon hosts).
-2. Complete the quickstart above (`db:migrate`, seeds, `npm run dev`).
-3. In a second terminal, run the local scheduler: `npm run dev:cron`. It replays the production cron cadence (poll every 10 minutes, digest twice hourly, daily heartbeat) against your dev server using `CRON_SECRET` from `.env.local`. The in-app polling window (Settings → polling schedule) still governs when polls actually do work — the runner only supplies the ticks, exactly as Vercel Cron does in production.
-
-Everything else (Slack, TheirStack, Google login) degrades gracefully as described above, so the minimum viable local run is: Postgres + `DASHBOARD_PASSWORD` + one model provider key.
-
-## Evaluation
-
-`npm run evals:enrichment -- --dry-run` performs a no-cost preflight and prints the exact provider-call plan. A real run evaluates the production enrichment function over committed captured and explicitly labeled synthetic cases. Model and reasoning-effort arms can be compared A/B against the same case set and rubric judge; scoring covers expected bands, required/forbidden flags, exact extraction facts, rationale quality, and outward-copy safety. Repeated small subsets expose band flips, while provenance hashes make prompt, profile, directive, policy, and model drift attributable between result files. See [the enrichment methodology](./evals/enrichment/README.md).
-
-`npm run evals:steerable` runs the deterministic protocol fixture suite through the reference runner. It covers intent routing, policy decisions, reversibility, cross-surface continuation, and facts context without live model calls or database writes. Model-layer routing remains outside that deterministic claim, which is documented in [the coverage record](./evals/steerable/COVERAGE.md).
-
-These evals stay outside ordinary CI: enrichment needs provider access, while the steering suite needs a separate Steerable Protocol reference checkout. CI instead runs type checking, lint, the full offline Vitest suite, and a production build.
+`npm run evals:enrichment -- --dry-run` prints the call plan of the scoring eval (a real run
+calls models); see [`evals/enrichment/README.md`](./evals/enrichment/README.md).
+`npm run evals:steerable` runs the deterministic steering fixtures against a reference
+checkout of the Steerable protocol; see [`docs/STEERABLE_CONFORMANCE.md`](./docs/STEERABLE_CONFORMANCE.md).
+`npm run smoke:claude-cli` makes one tiny real call through the CLI provider. Design history
+is in [`docs/history/`](./docs/history/) and may not match the current code.
 
 ## License
 
-[MIT](./LICENSE) © Peregrine contributors.
+[MIT](./LICENSE)

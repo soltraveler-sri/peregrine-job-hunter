@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   analyzeLocation,
   applyRules,
+  residencyRestrictions,
   eligibilityFromVerdict,
   normalizeJob,
   type NormalizationInput,
 } from "./normalize";
-import { DEFAULT_FILTER_POLICY } from "./types";
+import { ILLUSTRATIVE_POLICY } from "./testing/policies";
 
-const policy = DEFAULT_FILTER_POLICY;
+const policy = ILLUSTRATIVE_POLICY;
 
 function input(overrides: Partial<NormalizationInput>): NormalizationInput {
   return {
@@ -27,7 +28,11 @@ describe("analyzeLocation", () => {
     ["Remote (US)", "remote", "us"],
     ["Anywhere", "remote", "unknown"],
     ["Remote, Italy", "remote", "non_us"],
-    ["Remote, North America", "remote", "us"],
+    // North America includes Canada and Mexico, so it is not a US signal, and
+    // a pattern for it would also match a bare "America", so "Latin America"
+    // would read as US.
+    ["Remote, North America", "remote", "unknown"],
+    ["Remote, Latin America", "remote", "unknown"],
     ["London", "unknown", "non_us"],
     ["Hybrid", "hybrid", "unknown"],
     ["In-Office", "onsite", "unknown"],
@@ -252,5 +257,109 @@ describe("non-US title guard (precision-first)", () => {
       policy,
     );
     expect(out.rule).not.toContain("title_non_us");
+  });
+});
+
+describe("location leaks that must not read as remote-US", () => {
+  /**
+   * Each case below is a real-world location string that must not read as
+   * remote-US eligible. The mechanism is the same every time: an unresolved
+   * foreign place yields scope "unknown", and "unknown plus remote" must not
+   * be assumed to be the US.
+   */
+
+  it("a foreign salary settles the country question that Remote leaves open", () => {
+    // Strava: "based in the UK or NYC", salary in GBP, escalated as eligible.
+    const out = applyRules(
+      input({ locations: ["Remote"], workplaceType: "remote", compCurrency: "GBP" }),
+      policy,
+    );
+    expect(out.locationEligibility).toBe("ineligible");
+    expect(out.rule).toBe("non_usd_currency_gbp");
+    expect(out.locationFlags).toContain("non_us_currency");
+  });
+
+  it("does not override an explicit US location just because a currency is foreign", () => {
+    // A US role whose posted band happens to be quoted in CAD for a Canadian
+    // sibling listing must not be thrown away.
+    const out = applyRules(
+      input({ locations: ["Remote - US", "Toronto, Canada"], compCurrency: "CAD" }),
+      policy,
+    );
+    expect(out.locationEligibility).toBe("eligible");
+  });
+
+  it("USD and an absent currency both change nothing", () => {
+    for (const compCurrency of ["USD", "usd", null, undefined]) {
+      expect(
+        applyRules(input({ locations: ["Remote"], compCurrency }), policy).locationEligibility,
+      ).toBe("eligible");
+    }
+  });
+
+  it("records that a non-US option was listed instead of discarding it", () => {
+    // Mercury: locations ["Canada","USA"], escalated instant. Still eligible,
+    // since a US option genuinely exists, but the fact is no longer thrown away.
+    const out = applyRules(
+      input({ locations: ["Canada", "USA"], workplaceType: "remote" }),
+      policy,
+    );
+    expect(out.locationEligibility).toBe("eligible");
+    expect(out.locationFlags).toContain("multi_region");
+  });
+
+  it("does not flag multi_region when every option is US", () => {
+    const out = applyRules(input({ locations: ["Remote - US", "Austin, TX"] }), policy);
+    expect(out.locationFlags ?? []).not.toContain("multi_region");
+  });
+
+  it("stops reading a distributed team as a remote one", () => {
+    expect(analyzeLocation("Distributed").workplaceType).toBe("unknown");
+    expect(analyzeLocation("Remote - Distributed").workplaceType).toBe("remote");
+  });
+});
+
+describe("residencyRestrictions", () => {
+  it("catches a stated residency requirement in the body", () => {
+    expect(residencyRestrictions("<p>You must reside in Canada to be considered.</p>")).toEqual([
+      "canada",
+    ]);
+    expect(residencyRestrictions("<p>Hiring Remotely in Canada</p>")).toEqual(["canada"]);
+  });
+
+  it("ignores a restriction TO the US, which confirms eligibility", () => {
+    expect(residencyRestrictions("<p>You must reside in the United States.</p>")).toEqual([]);
+    expect(residencyRestrictions("<p>Candidates must be located in the US.</p>")).toEqual([]);
+  });
+
+  it("is not fooled by a negated clause", () => {
+    // Real phrasing from the corpus. Without the negation guard this reads as
+    // a requirement to live in France.
+    expect(
+      residencyRestrictions(
+        "<p>We are unable to consider applications from candidates who must reside in France.</p>",
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not fire on the softer form that describes a team rather than a candidate", () => {
+    // A measured pass over the corpus found "based in X" is roughly 60% false
+    // alarms, including a currently-escalated posting whose engineering team is
+    // "partly based in China". The model reads the body and records the remote
+    // gate itself, so precision wins here.
+    expect(
+      residencyRestrictions("<p>Our engineering team is partly based in China.</p>"),
+    ).toEqual([]);
+  });
+
+  it("flows into the rules output as evidence", () => {
+    const out = applyRules(
+      input({
+        locations: ["Remote"],
+        descriptionHtml: "<p>Applicants must reside in Canada.</p>",
+      }),
+      policy,
+    );
+    expect(out.locationFlags?.some((f) => f.startsWith("residency_restricted:"))).toBe(true);
   });
 });

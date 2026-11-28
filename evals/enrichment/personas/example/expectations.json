@@ -1,157 +1,205 @@
 {
+  "_comment": "Fictional example candidate (operator/examples) with the single default-style track. One entry per case that lists this persona.",
   "persona": "example",
   "cases": {
-    "ashby-linear-product-engineer-europe": {
+    "adjacent-analytics-reporting": {
       "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "track": [
+        "main",
+        "none"
+      ],
+      "route": "none",
+      "gates": {
+        "remote": "remote_ok",
+        "orgType": "in_house"
+      },
+      "note": "Data-analyst reporting work under a data-scientist title. The profile plainly rules out pure BI or reporting roles with no modelling (the 1-2 calibration band), so the final score is 3 or lower whether the scorer reads it as a poor fit on main or as no track."
     },
-    "ashby-linear-product-engineer-us": {
+    "adjacent-data-engineer": {
+      "band": [
+        "1-3",
+        "4-6"
+      ],
+      "modelBand": [
+        "1-3",
+        "4-6"
+      ],
+      "track": [
+        "main",
+        "none"
+      ],
+      "gates": {
+        "remote": "remote_ok",
+        "orgType": "in_house"
+      },
+      "note": "Adjacent: pipelines and Spark overlap, but the track avoids roles where modelling is a small part of a data-engineering job. The test is that it is not scored a strong fit; a weak fit on main or no track are both correct."
+    },
+    "adjacent-mlops-clearance": {
       "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "modelBand": "4-6",
+      "dealbreakers": [
+        "clearance-required"
+      ],
+      "gates": {
+        "remote": "remote_ok",
+        "leadership": "ic"
+      },
+      "note": "Adjacent MLOps platform work (production ML infrastructure, no modelling) is a plausible fit with friction; the required clearance is a global fail dealbreaker, so the final score collapses to 3. The fit score must not also deduct for the clearance."
     },
-    "ashby-linear-product-manager-europe": {
+    "adjacent-research-scientist": {
       "band": "4-6",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "modelBand": "4-6",
+      "track": "main",
+      "gates": {
+        "remote": "remote_ok",
+        "orgType": "in_house"
+      },
+      "note": "The candidate's own domain (forecasting) in a role whose output is papers and prototypes. The directives put such a role in the 4-6 band even with a matching title, and the main track lists research-only roles as a soft negative, so it stays on main rather than none."
     },
-    "ashby-linear-product-manager-us": {
+    "gate-below-pay-floor": {
       "band": "4-6",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "modelBand": "7-10",
+      "track": "main",
+      "route": "digest",
+      "gates": {
+        "payMax": 125000,
+        "remote": "remote_ok"
+      },
+      "requiredFlags": [
+        "below-pay-floor"
+      ],
+      "note": "Strong fit paying at most $125k against the example $140k floor: held at the below-floor cap (4)."
     },
-    "ashby-notion-product-designer": {
+    "gate-director-plus": {
+      "band": ["1-3", "4-6"],
+      "track": ["main", "none"],
+      "gates": {
+        "leadership": "director_plus",
+        "remote": "remote_ok"
+      },
+      "note": "Leads managers: director_plus, capped at 4 by the example policy. The candidate targets senior individual-contributor roles, so 'none' (a level the candidate is not targeting) is an equally correct reading and lands at the no-track cap of 3; both keep it out of instant alerts. Observed: none, 3 (claude-cli:sonnet, 2026-11-27)."
+    },
+    "gate-hybrid-onsite": {
       "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "modelBand": "7-10",
+      "track": "main",
+      "route": "none",
+      "gates": {
+        "remote": "hybrid_or_onsite"
+      },
+      "note": "A strong-fit role behind a weekly office requirement in another state: the remote ceiling (3) applies; the fit score stays high."
     },
-    "ashby-notion-product-marketing": {
+    "gate-marketplace": {
       "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "gates": {
+        "orgType": "marketplace",
+        "contractOrTemp": true
+      },
+      "note": "A marketplace listing, not an employer: the default policy caps marketplace at 3."
     },
-    "ashby-notion-strategic-finance": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+    "gate-pe-owner-workforce-cut": {
+      "band": [
+        "4-6",
+        "7-10"
+      ],
+      "modelBand": "7-10",
+      "track": "main",
+      "gates": {
+        "ownership": "pe_lean_cut",
+        "workforceCut": true
+      },
+      "requiredFlags": [
+        "pe-lean-cut",
+        "workforce-cut"
+      ],
+      "note": "A near-identical match to the candidate's current work at an employer with a cost-cutting PE owner and a recent cut: -1 each, -2 in total. From a fit of 8 or 9 the final score can land on either side of 7."
     },
-    "ashby-ramp-product-designer": { "band": "1-3", "requiredFlags": [], "forbiddenFlags": [] },
-    "ashby-ramp-technical-program-manager": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "greenhouse-cloudflare-dcim-program-leader": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "greenhouse-cloudflare-field-engineer-brazil-us": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "greenhouse-cloudflare-finance-manager": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "greenhouse-gitlab-ai-engineer-us": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "greenhouse-gitlab-ai-transformation-global-us": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "greenhouse-gitlab-backend-engineer-india": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "greenhouse-stripe-ai-sales": { "band": "1-3", "requiredFlags": [], "forbiddenFlags": [] },
-    "lever-highspot-product-design-director": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "lever-mistral-ae-us": { "band": "1-3", "requiredFlags": [], "forbiddenFlags": [] },
-    "lever-mistral-strategist-germany": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "lever-palantir-backend-defense-us": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "lever-palantir-backend-london": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "synthetic-pm-ambiguous-location": {
-      "band": "7-10",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "synthetic-pm-berlin-text": {
-      "band": "any",
-      "requiredFlags": [],
-      "forbiddenFlags": [],
-      "note": "The example persona declares no geographic constraint, so location alone does not determine a band."
-    },
-    "synthetic-pm-germany-title": {
-      "band": "any",
-      "requiredFlags": [],
-      "forbiddenFlags": [],
-      "note": "The example persona declares no geographic constraint, so location alone does not determine a band."
-    },
-    "synthetic-senior-large-five-plus": {
-      "band": "7-10",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "synthetic-senior-large-no-bar": {
-      "band": "7-10",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "synthetic-senior-large-two-to-four": {
-      "band": "7-10",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "synthetic-senior-small-no-bar": {
+    "gate-regular-travel": {
       "band": "4-6",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "modelBand": "7-10",
+      "track": "main",
+      "route": "digest",
+      "gates": {
+        "travel": "regular",
+        "remote": "remote_ok"
+      },
+      "note": "Strong-fit forecasting role with 30% travel: the default regular-travel ceiling (5) holds it in the digest."
     },
-    "synthetic-strong-operations-pm": {
-      "band": "7-10",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+    "gate-residency-restricted-remote": {
+      "band": "1-3",
+      "modelBand": "7-10",
+      "track": "main",
+      "gates": {
+        "remote": "residency_restricted"
+      },
+      "note": "Remote, but only for residents of states the Colorado-based candidate is not in."
     },
-    "theirstack-biospace-product-owner": {
+    "gate-staffing-multi-client": {
+      "band": "1-3",
+      "gates": {
+        "orgType": "staffing_multi_client"
+      },
+      "note": "A bench requisition spread across many clients: the example gate policy caps staffing_multi_client at 3."
+    },
+    "multi-contract-engagement": {
       "band": "4-6",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "modelBand": "7-10",
+      "track": "main",
+      "route": "digest",
+      "gates": {
+        "contractOrTemp": true,
+        "orgType": "in_house",
+        "remote": "remote_ok",
+        "hoursPerWeek": 40
+      },
+      "note": "With one track the contract lands on main, where the example policy caps contract or temporary work at 5."
     },
-    "theirstack-hackajob-product-delivery": {
+    "no-body-title-only": {
+      "band": [
+        "4-6",
+        "7-10"
+      ],
+      "track": "main",
+      "gates": {
+        "remote": [
+          "remote_ok",
+          "unclear"
+        ],
+        "travel": [
+          "unclear",
+          "none"
+        ],
+        "payMin": null,
+        "payMax": null,
+        "hoursPerWeek": null,
+        "workforceCut": false
+      },
+      "note": "Only the title and a remote location exist. The title matches the target, so main is right; the gates must not invent pay, hours or company events. The band depends on how much the scorer trusts a title alone."
+    },
+    "off-target-telehealth-nurse": {
       "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
+      "modelBand": "1-3",
+      "track": "none",
+      "route": "none",
+      "note": "A different profession: fits no track."
     },
-    "theirstack-jpm-product-delivery": {
-      "band": "1-3",
-      "requiredFlags": [],
-      "forbiddenFlags": []
-    },
-    "theirstack-traba-senior-pm": { "band": "7-10", "requiredFlags": [], "forbiddenFlags": [] },
-    "theirstack-wayfinder-pm": { "band": "4-6", "requiredFlags": [], "forbiddenFlags": [] }
+    "strong-fit-senior-mle-forecasting": {
+      "band": "7-10",
+      "modelBand": "7-10",
+      "track": "main",
+      "route": "instant",
+      "gates": {
+        "remote": "remote_ok",
+        "orgType": "in_house",
+        "leadership": "ic",
+        "travel": [
+          "none",
+          "occasional"
+        ],
+        "contractOrTemp": false,
+        "extremeHoursSignal": false
+      },
+      "note": "Clean strong fit: production forecasting, remote US, in band pay. Tech lead with no direct reports is ic."
+    }
   }
 }

@@ -3,10 +3,7 @@ import { planInstantSend } from "./slack";
 import { buildInstantAlertBlocks, type InstantAlertInput } from "./blocks";
 
 /**
- * Send-path selection (V5 §5.4, closure #3) and the OFF-INVARIANT (§8, closure
- * #8): with the toggle off and/or no bot token, the instant alert is byte-for-
- * byte what it was — webhook transport, and no "Cover letter" button. Pure, no
- * DB/network.
+ * Send-path selection for bot and webhook transports. Pure, no DB/network.
  */
 
 function alertInput(): InstantAlertInput {
@@ -26,61 +23,45 @@ function alertInput(): InstantAlertInput {
 }
 const opts = { dashboardBaseUrl: "https://peregrine.example", now: new Date("2026-07-17T12:00:00Z") };
 
-function hasLetterStart(message: ReturnType<typeof buildInstantAlertBlocks>): boolean {
-  return JSON.stringify(message.blocks).includes('"letter_start"');
-}
-
-describe("planInstantSend — transport + button gating", () => {
-  it("uses the bot path with the button when bot token + channel + toggle are all present", () => {
+describe("planInstantSend — transport selection", () => {
+  it("uses the bot path when bot token and channel are present", () => {
     expect(
-      planInstantSend({ botToken: true, alertChannel: "C1", webhook: true, coverLetterEnabled: true }),
-    ).toEqual({ mode: "postMessage", channel: "C1", coverLetterButton: true });
+      planInstantSend({ botToken: true, alertChannel: "C1", webhook: true }),
+    ).toEqual({ mode: "postMessage", channel: "C1" });
   });
 
-  it("uses the bot path but NO button when the toggle is off", () => {
+  it("falls back to the webhook when a bot token has no alert channel", () => {
     expect(
-      planInstantSend({ botToken: true, alertChannel: "C1", webhook: true, coverLetterEnabled: false }),
-    ).toEqual({ mode: "postMessage", channel: "C1", coverLetterButton: false });
+      planInstantSend({ botToken: true, alertChannel: null, webhook: true }),
+    ).toEqual({ mode: "webhook", channel: null });
   });
 
-  it("falls back to the webhook (no button) when a bot token has no alert channel", () => {
+  it("uses the webhook when there is no bot token", () => {
     expect(
-      planInstantSend({ botToken: true, alertChannel: null, webhook: true, coverLetterEnabled: true }),
-    ).toEqual({ mode: "webhook", channel: null, coverLetterButton: false });
-  });
-
-  it("uses the webhook (no button) when there is no bot token", () => {
-    expect(
-      planInstantSend({ botToken: false, alertChannel: "C1", webhook: true, coverLetterEnabled: true }),
-    ).toEqual({ mode: "webhook", channel: null, coverLetterButton: false });
+      planInstantSend({ botToken: false, alertChannel: "C1", webhook: true }),
+    ).toEqual({ mode: "webhook", channel: null });
   });
 
   it("is 'none' when nothing is configured", () => {
     expect(
-      planInstantSend({ botToken: false, alertChannel: null, webhook: false, coverLetterEnabled: true }),
-    ).toEqual({ mode: "none", channel: null, coverLetterButton: false });
+      planInstantSend({ botToken: false, alertChannel: null, webhook: false }),
+    ).toEqual({ mode: "none", channel: null });
   });
 });
 
-describe("off-invariant — the alert is unchanged when the feature is off", () => {
-  it("renders NO Cover letter button by default (webhook path)", () => {
+describe("instant alert actions", () => {
+  it("renders only link buttons, no interactive actions", () => {
     const message = buildInstantAlertBlocks(alertInput(), opts);
-    expect(hasLetterStart(message)).toBe(false);
-  });
-
-  it("toggling the button off is byte-identical to omitting the option", () => {
-    const omitted = buildInstantAlertBlocks(alertInput(), opts);
-    const explicitOff = buildInstantAlertBlocks(alertInput(), { ...opts, coverLetterButton: false });
-    expect(JSON.stringify(explicitOff)).toBe(JSON.stringify(omitted));
-  });
-
-  it("renders the Cover letter button (action_id letter_start, value=jobId) only when enabled on the bot path", () => {
-    const on = buildInstantAlertBlocks(alertInput(), { ...opts, coverLetterButton: true });
-    expect(hasLetterStart(on)).toBe(true);
-    const actions = (on.blocks as Array<{ type: string; elements?: Array<Record<string, unknown>> }>).find(
+    const actions = (message.blocks as Array<{ type: string; elements?: Array<Record<string, unknown>> }>).find(
       (b) => b.type === "actions",
     );
-    const button = actions?.elements?.find((e) => e.action_id === "letter_start");
-    expect(button?.value).toBe("job-1");
+    expect(actions?.elements?.map((element) => (element.text as { text: string }).text)).toEqual([
+      "Apply",
+      "Open in Peregrine",
+    ]);
+    for (const element of actions?.elements ?? []) {
+      expect(element.url, "every alert button is a plain link").toEqual(expect.any(String));
+      expect(element).not.toHaveProperty("action_id");
+    }
   });
 });

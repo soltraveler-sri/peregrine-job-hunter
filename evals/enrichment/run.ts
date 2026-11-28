@@ -1,15 +1,16 @@
 import { config } from "dotenv";
-config({ path: [".env.local", ".env"] });
-
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCaseDefinitions, resolveEnrichmentCase } from "./cases";
 import {
+  casesForPersona,
   DEFAULT_PERSONA_DIR,
   loadFilePersona,
   loadOperatorPersona,
+  PERSONAS_DIR,
   validateExpectationCoverage,
 } from "./persona";
-import { computeCallPlan, printPlan, runEvaluation } from "./runner";
+import { printPlan, runEvaluation } from "./runner";
 import {
   LLM_EFFORTS,
   modelSupportsEffort,
@@ -55,7 +56,9 @@ export function parseCliArgs(args: string[]): CliOptions {
     if (arg === "--dry-run") options.dryRun = true;
     else if (arg === "--operator") options.operator = true;
     else if (arg === "--persona") {
-      options.personaDir = valueAfter(args, index, arg);
+      // A bare id names a directory under evals/enrichment/personas/.
+      const value = valueAfter(args, index, arg);
+      options.personaDir = /^[a-z0-9][a-z0-9-]*$/.test(value) ? resolve(PERSONAS_DIR, value) : resolve(value);
       personaExplicit = true;
       index += 1;
     } else if (arg === "--models") {
@@ -105,13 +108,20 @@ function parseOneModelSpec(spec: string, defaultEffort: LlmEffort | null): LlmSl
   return { model, effort };
 }
 
-export function resolveModelArms(spec: string | undefined): LlmSlotConfig[] {
-  if (!spec) return [resolveLlmConfig().enrichment];
+export function resolveModelArms(
+  spec: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): LlmSlotConfig[] {
+  if (!spec) return [resolveLlmConfig(env).enrichment];
   return spec.split(",").map((arm) => parseOneModelSpec(arm, null));
 }
 
-export function resolveJudge(spec: string | undefined): LlmSlotConfig {
-  if (!spec) return resolveLlmConfig().classifier;
+/** The judge defaults to the resolved classifier slot. */
+export function resolveJudge(
+  spec: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): LlmSlotConfig {
+  if (!spec) return resolveLlmConfig(env).classifier;
   return parseOneModelSpec(spec, null);
 }
 
@@ -121,14 +131,24 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   const persona = options.operator
     ? await loadOperatorPersona()
     : loadFilePersona(options.personaDir);
-  validateExpectationCoverage(definitions, persona.expectations);
+  // A file persona is graded on exactly the cases that list it. Operator mode
+  // runs whichever cases its local expectations name.
+  const personaCases = options.operator
+    ? definitions.filter((item) => item.id in persona.expectations.cases)
+    : casesForPersona(definitions, persona.id);
+  validateExpectationCoverage(
+    options.operator ? definitions : personaCases,
+    persona.expectations,
+    options.operator ? "subset" : "exact",
+  );
 
-  let selected = definitions;
+  let selected = personaCases;
   if (options.only) {
     const wanted = new Set(options.only);
-    const unknown = options.only.filter((id) => !definitions.some((item) => item.id === id));
-    if (unknown.length) throw new Error(`unknown case id(s): ${unknown.join(", ")}`);
-    selected = definitions.filter((item) => wanted.has(item.id));
+    const unknown = options.only.filter((id) => !personaCases.some((item) => item.id === id));
+    if (unknown.length)
+      throw new Error(`case id(s) not graded under persona ${persona.id}: ${unknown.join(", ")}`);
+    selected = personaCases.filter((item) => wanted.has(item.id));
   }
   if (options.limit) selected = selected.slice(0, options.limit);
   const cases = await Promise.all(
@@ -138,15 +158,14 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   const judge = resolveJudge(options.judge);
   printPlan({ persona, cases, arms, judge, repeat: options.repeat });
   if (options.dryRun) return;
-
-  // Keep this check close to execution: dry-run never requires an API key.
-  computeCallPlan(cases.length, arms, options.repeat);
   await runEvaluation({ persona, cases, arms, judge, repeat: options.repeat });
 }
 
 const invokedDirectly =
   Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {
+  // Model slot overrides (LLM_*_MODEL) and API keys, for a run from the shell.
+  config({ path: [".env.local", ".env"], quiet: true });
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

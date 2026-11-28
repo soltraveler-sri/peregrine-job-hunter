@@ -6,14 +6,16 @@ import type { ClassifierVerdict, ClassifyFn } from "@/core/normalize";
 import { recordUsage, tryConsume } from "./caps";
 import OpenAI from "openai";
 import { openAiStructuredCall } from "@/llm/openai";
-import { effortConfig, providerForModel, resolveLlmConfig } from "@/llm/model-config";
+import { ClaudeCliError, claudeCliJsonCall } from "@/llm/claude-cli";
+import { effortConfig, MODEL_CALL_TIMEOUT_MS, providerForModel, resolveLlmConfig } from "@/llm/model-config";
 
 /**
- * Haiku classifier fallback (DESIGN.md §6 stage 3). Called only when rules
- * are inconclusive; subject to the daily classifier cap. Structured outputs
- * guarantee schema-valid JSON; the result is still Zod-parsed (the parse
- * helper does this) with one retry, then `null` → caller falls back to
- * unknown/low-confidence.
+ * Classifier fallback (docs/history/DESIGN.md §6 stage 3). Called only when rules are
+ * inconclusive; subject to the weekly classifier cap. The API providers use
+ * schema-enforced output; the claude-cli provider asks for JSON in the prompt.
+ * Every reply is Zod-validated with one retry, then `null` → caller falls back
+ * to unknown/low-confidence. A claude-cli provider that is unavailable (not
+ * installed, not logged in, rate-limited) also yields `null`, without a retry.
  */
 
 // Resolved via env -> default (LLM_CLASSIFIER_MODEL / LLM_CLASSIFIER_EFFORT).
@@ -57,7 +59,7 @@ export function createClassifier(): { classify: ClassifyFn; stats: ClassifierSta
     provider === "anthropic"
       ? new Anthropic({
           apiKey: requireEnv("ANTHROPIC_API_KEY"),
-          timeout: 30_000,
+          timeout: MODEL_CALL_TIMEOUT_MS,
           maxRetries: 1,
         })
       : null;
@@ -71,6 +73,23 @@ export function createClassifier(): { classify: ClassifyFn; stats: ClassifierSta
   };
 
   async function callOnce(userContent: string): Promise<ClassifierVerdict | null> {
+    if (provider === "claude-cli") {
+      const { output, reason, call } = await claudeCliJsonCall({
+        system: SYSTEM_PROMPT,
+        user: userContent,
+        model: CLASSIFIER_MODEL,
+        effort: CLASSIFIER_CONFIG.effort,
+        schema: verdictSchema,
+        timeoutMs: MODEL_CALL_TIMEOUT_MS,
+      });
+      stats.tokensIn += call.tokensIn;
+      stats.tokensOut += call.tokensOut;
+      // Recorded under the slot name (claude-cli:...), which the ledger prices at $0.
+      await recordUsage("classifier", CLASSIFIER_MODEL, call.tokensIn, call.tokensOut);
+      if (!output) console.error(`classifier output failed validation: ${reason}`);
+      return output;
+    }
+
     if (provider === "openai") {
       const call = await openAiStructuredCall(
         {
@@ -82,7 +101,7 @@ export function createClassifier(): { classify: ClassifyFn; stats: ClassifierSta
           schemaName: "classifier_verdict",
           maxOutputTokens: 16_000,
         },
-        { timeoutMs: 30_000 },
+        { timeoutMs: MODEL_CALL_TIMEOUT_MS },
       );
       if (call.truncated) {
         console.error("classifier truncated at max tokens — investigate, this should be impossible");
@@ -141,6 +160,10 @@ export function createClassifier(): { classify: ClassifyFn; stats: ClassifierSta
       return null;
     } catch (error) {
       stats.failures += 1;
+      if (error instanceof ClaudeCliError) {
+        console.error(`classifier claude-cli ${error.kind}: ${error.message}`);
+        return null;
+      }
       if (error instanceof Anthropic.APIError || error instanceof OpenAI.APIError) {
         console.error(`classifier API error ${error.status}: ${error.message}`);
         return null;

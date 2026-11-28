@@ -11,7 +11,6 @@ const actionFiles = [
 const interactionFiles = [
   "src/app/(dashboard)/intercepts/InterceptsBoard.tsx",
   "src/app/(dashboard)/jobs/[id]/page.tsx",
-  "src/app/(dashboard)/jobs/[id]/letter/page.tsx",
   "src/app/(dashboard)/watchlist/page.tsx",
   "src/app/(dashboard)/settings/page.tsx",
   "src/app/(dashboard)/ops/page.tsx",
@@ -35,7 +34,7 @@ describe("dashboard functional wiring", () => {
     }
   });
 
-  it("publishes steering context on every dashboard page, including letter drafting", () => {
+  it("publishes steering context on every dashboard page", () => {
     for (const path of interactionFiles.slice(1)) {
       expect(read(path), `${path} has no SteeringFacts publisher`).toContain("<SteeringFacts");
     }
@@ -49,12 +48,7 @@ describe("dashboard functional wiring", () => {
     const mutations = read("src/core/mutations/settings.ts");
 
     expect(settingsPage).toContain("action={saveSeniorityPolicy}");
-    for (const field of [
-      "escalateAccessibleRoles",
-      "accessiblePmMaxYears",
-      "smallCompanyCarveOut",
-      "smallCompanyMaxEmployees",
-    ]) {
+    for (const field of ["smallCompanyCarveOut", "smallCompanyMaxEmployees"]) {
       expect(settingsPage).toContain(`name=\"${field}\"`);
       expect(actions).toContain(`formData.get(\"${field}\")`);
     }
@@ -62,9 +56,4 @@ describe("dashboard functional wiring", () => {
     expect(mutations).toContain("seniorityPolicySchema");
   });
 
-  it("updates the attached draft slot and reports a missing draft", () => {
-    const actions = read(actionFiles[0]);
-    expect(actions).toContain(".returning({ id: letterDrafts.id })");
-    expect(actions).toContain("error=draft+not+found");
-  });
 });

@@ -13,6 +13,7 @@ export const jobDetailFacts: FactsMeta = {
     { key: "job.track_status", description: "Funnel stage when tracked.", schema: strictZodSchema(z.string().max(30).nullable()) },
     { key: "job.route", description: "Notification route.", schema: strictZodSchema(z.string().max(30).nullable()) },
     { key: "job.apply_url_present", description: "Whether an apply URL exists.", schema: strictZodSchema(z.boolean()) },
+    { key: "job.gate_readouts", description: "The judge's gate and double-read readout lines.", schema: strictZodSchema(z.array(z.string().max(600)).max(6)) },
   ],
 };
 export const jobDetailSurface: SurfaceMeta = { id: "job-detail", title: "Job detail", description: "Opportunity detail and triage.", location: { path: "/jobs/[id]", label: "Target" }, capabilities: ["job_detail.facts", "jobs.get_job", "jobs.set_track_status", "jobs.set_status", "nav.open_surface"] };

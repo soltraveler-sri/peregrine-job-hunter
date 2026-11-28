@@ -8,7 +8,7 @@ import { strictZodSchema } from "./schema";
 const TRACK_STATUSES = ["saved", "applied", "interviewing", "offer", "rejected"] as const;
 const TRIAGE_STATUSES = ["applied", "dismissed", "archived", "new"] as const;
 const id = z.uuid();
-const surface = z.enum(["intercepts", "job-detail", "watchlist", "letters", "settings", "ops"]);
+const surface = z.enum(["intercepts", "job-detail", "watchlist", "settings", "ops"]);
 const companyTier = z.enum(COMPANY_TIERS);
 const supportedAts = z.enum(ATS_TYPES).exclude(["unknown"]);
 
@@ -70,7 +70,7 @@ export const actionMeta = [
     confirmation: "never",
     preconditions: [],
     guidance: "Use once per role when the user pastes jobs they already applied to. This creates manual funnel cards only; it does not create or modify pipeline jobs. Preserve each role as a separate action in a chain and omit unknown company or description values.",
-    examples: [{ user: "I applied to Senior Product Manager at Acme and Staff PM at Orbit yesterday—put both in my tracker", params: { title: "Senior Product Manager", company: "Acme", status: "applied", description: "Applied yesterday" } }],
+    examples: [{ user: "I applied to Senior Data Scientist at Acme and Staff ML Engineer at Orbit yesterday—put both in my tracker", params: { title: "Senior Data Scientist", company: "Acme", status: "applied", description: "Applied yesterday" } }],
   },
   {
     id: "tracker.update_application",
@@ -85,7 +85,7 @@ export const actionMeta = [
     confirmation: "never",
     preconditions: [],
     guidance: "Use for a manual tracker card when its title, company, description, or funnel stage needs correction. Do not use for a pipeline job; use jobs.set_track_status to file a pipeline opportunity.",
-    examples: [{ user: "Update my Acme card to say Principal Product Manager and note the referral", params: { id: "00000000-0000-4000-8000-000000000001", title: "Principal Product Manager", company: "Acme", status: "applied", description: "Referred by Jordan" } }],
+    examples: [{ user: "Update my Acme card to say Principal Data Scientist and note the referral", params: { id: "00000000-0000-4000-8000-000000000001", title: "Principal Data Scientist", company: "Acme", status: "applied", description: "Referred by Jordan" } }],
   },
   {
     id: "tracker.set_stage",
@@ -203,6 +203,6 @@ export const actionMeta = [
   },
   {
     id: "nav.open_surface", title: "Open dashboard surface", description: "Returns a client navigation directive without mutating server state.", params: navOpenSurfaceParams,
-    reads: [], writes: [], risk: "safe", reversibility: { kind: "undoable" }, effects: { external: false, cost: "none", sensitive: false }, confirmation: "never", preconditions: [], guidance: "Navigate to one declared dashboard surface. The executor returns a navigation directive; undo returns a directive for the prior surface. Cover-letter authoring lives on the `letters` surface (the Letter Workspace): a request to draft or write a cover letter for a role routes here so the user can author it from their materials — there is no cover-letter action to call.", examples: [{ user: "Open settings", params: { surface: "settings" } }, { user: "Draft a cover letter for this role", params: { surface: "letters" } }],
+    reads: [], writes: [], risk: "safe", reversibility: { kind: "undoable" }, effects: { external: false, cost: "none", sensitive: false }, confirmation: "never", preconditions: [], guidance: "Navigate to one declared dashboard surface. The executor returns a navigation directive; undo returns a directive for the prior surface.", examples: [{ user: "Open settings", params: { surface: "settings" } }],
   },
 ] as const satisfies readonly ActionMeta[];

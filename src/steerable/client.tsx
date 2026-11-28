@@ -25,7 +25,7 @@ function serverOnly(): never {
  * so surface capability lists must be filtered to the client-declared IDs —
  * exactly as registry.server.ts does — or CapabilityRegistry rejects the
  * first action ID as unknown_surface_capability and the whole dashboard
- * shell crashes (2026-07-11 browser-E2E regression).
+ * shell crashes.
  */
 export function buildClientDeclarations(
   snapshots: { current: Record<string, Record<string, unknown>> },
@@ -46,7 +46,7 @@ export function buildClientDeclarations(
         // publisher's set-effect. Fall back to the last snapshot ever seen —
         // it is replaced moments later by the incoming surface's set-effect,
         // and the steering request itself always carries the CURRENT context
-        // state, never this fallback (2026-07-11 browser-E2E round 2).
+        // state, never this fallback.
         const snapshot = snapshots.current[meta.id] ?? lastKnown.current[meta.id];
         if (!snapshot) throw new Error(`No client facts snapshot published for ${meta.id}.`);
         return validateFactsSnapshot(meta, snapshot);

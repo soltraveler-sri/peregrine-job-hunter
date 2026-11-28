@@ -1,6 +1,5 @@
 import { interceptsFacts, interceptsSurface } from "./intercepts";
 import { jobDetailFacts, jobDetailSurface } from "./job-detail";
-import { lettersFacts, lettersSurface } from "./letters";
 import { opsFacts, opsSurface } from "./ops";
 import { readToolMeta } from "./read-tools";
 import { settingsFacts, settingsSurface } from "./settings";
@@ -11,8 +10,8 @@ export * from "./actions";
 export * from "./read-tools";
 export * from "./types";
 
-export const surfaceMeta = [interceptsSurface, jobDetailSurface, watchlistSurface, lettersSurface, settingsSurface, opsSurface] as const satisfies readonly SurfaceMeta[];
-export const factsMeta = [interceptsFacts, jobDetailFacts, watchlistFacts, lettersFacts, settingsFacts, opsFacts] as const satisfies readonly FactsMeta[];
+export const surfaceMeta = [interceptsSurface, jobDetailSurface, watchlistSurface, settingsSurface, opsSurface] as const satisfies readonly SurfaceMeta[];
+export const factsMeta = [interceptsFacts, jobDetailFacts, watchlistFacts, settingsFacts, opsFacts] as const satisfies readonly FactsMeta[];
 export { readToolMeta };
 
 export function validateFactsSnapshot(facts: FactsMeta, snapshot: Record<string, unknown>): Record<string, unknown> {

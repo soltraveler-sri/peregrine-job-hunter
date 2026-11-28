@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { companies, enrichments, jobs, letterConversations, letterDrafts } from "@/db/schema";
+import { companies, enrichments, jobs } from "@/db/schema";
 import { getPollHealth } from "@/core/pipeline";
-import { modelLabel } from "@/core/letter-workspace";
+import { buildDigestGateLine, buildDoubleReadReadout } from "@/core/scoring-gates";
 import { DashboardShell } from "@/components/shell/DashboardShell";
 import {
   Button,
@@ -16,7 +16,6 @@ import {
   Verdict,
   cx,
 } from "@/components/ui";
-import { CopyButton } from "@/components/ui/CopyButton";
 import { fmtComp, stripHtml, timeAgo } from "@/lib/format";
 import { SafeMarkdown } from "@/lib/safe-markdown";
 import { setJobStatus, setJobTrackStatusFromDetail } from "../../actions";
@@ -29,7 +28,7 @@ export const dynamic = "force-dynamic";
 /**
  * Opportunity detail (DESIGN-V3 §5.4) — the locked target, opened from an
  * Intercepts card or a Slack deep-link. Hero score numeral with acquisition
- * rings, the enrichment rationale and any attached workspace letter,
+ * rings, the enrichment rationale,
  * normalization provenance, the posting, and the triage action bar.
  */
 
@@ -61,33 +60,13 @@ export default async function JobPage({
     .limit(1);
 
   const description = stripHtml(job.descriptionHtml).slice(0, 12_000);
+  // The gate readings the digest line carries, and a double read, readable
+  // here too.
+  const gateReadouts = [
+    buildDigestGateLine(enrichment?.verdict),
+    buildDoubleReadReadout(enrichment?.verdict),
+  ].filter((line): line is string => Boolean(line));
   const score = enrichment?.score ?? null;
-
-  // The attached-letter slot (§2.F): a workspace draft shows its provenance in
-  // the cover-letter region; otherwise the region invites drafting one.
-  const [attached] = await db
-    .select({
-      source: letterDrafts.source,
-      content: letterDrafts.content,
-      approvedAt: letterDrafts.approvedAt,
-      conversationId: letterDrafts.conversationId,
-    })
-    .from(letterDrafts)
-    .where(eq(letterDrafts.jobId, job.id))
-    .limit(1);
-  const workspaceAttached = attached?.source === "workspace" ? attached : null;
-  let workspaceModel: string | null = null;
-  if (workspaceAttached?.conversationId) {
-    const [conversation] = await db
-      .select({ model: letterConversations.model })
-      .from(letterConversations)
-      .where(eq(letterConversations.id, workspaceAttached.conversationId))
-      .limit(1);
-    workspaceModel = conversation?.model ?? null;
-  }
-  const letterPreview = workspaceAttached
-    ? workspaceAttached.content.split("\n").find((line) => line.trim())?.trim() ?? ""
-    : "";
 
   return (
     <DashboardShell
@@ -106,6 +85,7 @@ export default async function JobPage({
           "job.track_status": job.trackStatus,
           "job.route": job.route,
           "job.apply_url_present": Boolean(job.applyUrl),
+          "job.gate_readouts": gateReadouts,
         }}
       />
       <div className="mb-4 flex items-center justify-between">
@@ -185,7 +165,7 @@ export default async function JobPage({
             <Meta label="Workplace">{job.workplaceType}</Meta>
             <Meta label="Eligibility">{job.locationEligibility.replace(/_/g, " ")}</Meta>
             <Meta label="Comp">
-              {fmtComp(job.compMin, job.compMax, job.compCurrency) ?? "—"}
+              {fmtComp(job.compMin, job.compMax, job.compCurrency, job.compPeriod) ?? "—"}
             </Meta>
             <Meta label="Source">{job.source}</Meta>
             <Meta label="First seen">{timeAgo(job.firstSeenAt)} ago</Meta>
@@ -209,9 +189,18 @@ export default async function JobPage({
             />
             <div className="mt-4">
               {enrichment?.rationale ? (
-                <p className="max-w-[760px] text-[14.5px] leading-[1.64] text-text-2">
-                  {enrichment.rationale}
-                </p>
+                <>
+                  <p className="max-w-[760px] whitespace-pre-line text-[14.5px] leading-[1.64] text-text-2">
+                    {enrichment.rationale}
+                  </p>
+                  {gateReadouts.length > 0 && (
+                    <ul className="mt-3 flex max-w-[760px] flex-col gap-1 font-mono text-[11px] leading-relaxed text-mid">
+                      {gateReadouts.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
               ) : (
                 <p className="text-sm text-mid">
                   {enrichment
@@ -225,63 +214,6 @@ export default async function JobPage({
               )}
             </div>
           </div>
-
-          {/* Cover letter — provenance-aware (§2.F) */}
-          {workspaceAttached ? (
-            <div className="mt-8">
-              <SectionHeader
-                label="Cover letter · draft attached"
-                right={
-                  <Link
-                    href={`/jobs/${job.id}/letter`}
-                    className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-mid transition-colors hover:text-bone"
-                  >
-                    open letter →
-                  </Link>
-                }
-              />
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <Pill tone="signal">WORKSPACE</Pill>
-                <span className="tlm">
-                  {workspaceModel ? `${modelLabel(workspaceModel)} · ` : ""}
-                  {workspaceAttached.approvedAt
-                    ? `approved ${timeAgo(workspaceAttached.approvedAt)} ago`
-                    : "attached"}
-                </span>
-                <CopyButton targetId="attached-letter" label="Copy" />
-                <Link
-                  href={`/letters?job=${job.id}`}
-                  className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-mid transition-colors hover:text-bone"
-                >
-                  Re-open in workspace →
-                </Link>
-              </div>
-              {letterPreview && (
-                <p className="mt-3 max-w-[760px] truncate font-serif text-[15px] italic text-mid">
-                  &ldquo;{letterPreview}&rdquo;
-                </p>
-              )}
-              <textarea
-                id="attached-letter"
-                readOnly
-                hidden
-                defaultValue={workspaceAttached.content}
-              />
-            </div>
-          ) : (
-            <div className="mt-8">
-              <SectionHeader label="Cover letter" />
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <span className="text-sm text-mid">No letter yet.</span>
-                <Link
-                  href={`/letters?job=${job.id}`}
-                  className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-mid transition-colors hover:text-bone"
-                >
-                  Draft in workspace →
-                </Link>
-              </div>
-            </div>
-          )}
 
           {/* Flags */}
           {enrichment && Object.keys(enrichment.flags).length > 0 && (

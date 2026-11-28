@@ -1,0 +1,19 @@
+{
+  "id": "adjacent-research-scientist",
+  "strata": [
+    "adjacent",
+    "research-scientist",
+    "directive"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/adjacent-research-scientist.json",
+    "titlePattern": "^Research Scientist, Time-Series Forecasting$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

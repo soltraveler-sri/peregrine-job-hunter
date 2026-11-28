@@ -1,0 +1,20 @@
+{
+  "synthetic": true,
+  "reason": "A posting with no body, which the pipeline scores on its title with a no_body flag.",
+  "posting": {
+    "title": "Senior Machine Learning Engineer",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "unknown",
+    "descriptionHtml": ""
+  },
+  "company": {
+    "name": "Fernhollow Labs",
+    "tier": "B",
+    "industryTags": [],
+    "stage": null,
+    "notes": null
+  }
+}

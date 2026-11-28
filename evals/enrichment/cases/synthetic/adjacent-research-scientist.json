@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Research Scientist, Time-Series Forecasting",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 180000,
+    "compMax": 220000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Orrery Lane is an independent research lab of about 120 people studying forecasting methods for supply chains and energy.</p><h3>The role</h3><p>You will develop new methods for hierarchical and probabilistic time-series forecasting, benchmark them on public and partner datasets, and publish the results at ML and forecasting venues. Our output is papers, benchmark datasets and prototype code that partners may adopt; we do not run production systems ourselves.</p><ul><li>Strong background in time-series modelling and statistics.</li><li>Python and PyTorch; experience running careful offline evaluations.</li><li>A PhD or a publication record is a plus, not a requirement.</li></ul><p>Remote in the US. Salary $180,000 to $220,000.</p>"
+  },
+  "company": {
+    "name": "Orrery Lane Research",
+    "tier": "B",
+    "industryTags": [
+      "applied-research"
+    ],
+    "stage": "Series A",
+    "notes": "Independent research lab of about 120 people."
+  }
+}

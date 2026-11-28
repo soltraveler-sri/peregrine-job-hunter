@@ -16,7 +16,7 @@ export interface WatchlistCompanyRow {
   name: string;
   careersUrl: string;
   atsType: string;
-  tier: "A" | "B";
+  tier: "A" | "B" | "W";
   status: "active" | "paused";
   lastSuccessAt: string | null;
   openJobs: number;
@@ -71,6 +71,7 @@ export function CompaniesRegister({ rows }: { rows: WatchlistCompanyRow[] }) {
                 ["", "any"],
                 ["A", "A"],
                 ["B", "B"],
+                ["W", "W"],
               ]}
             />
           </FilterField>
@@ -159,6 +160,7 @@ export function CompaniesRegister({ rows }: { rows: WatchlistCompanyRow[] }) {
                       options={[
                         ["A", "A"],
                         ["B", "B"],
+                        ["W", "W"],
                       ]}
                       className="rounded-[3px] border border-hairline-2 bg-black/40 px-1 py-0.5 font-mono text-[0.625rem] text-body outline-none"
                     />

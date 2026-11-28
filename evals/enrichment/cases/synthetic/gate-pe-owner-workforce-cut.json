@@ -1,0 +1,27 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Machine Learning Engineer, Claims Triage",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 175000,
+    "compMax": 205000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Thornbury administers claims for insurers and self-insured employers. We are about 1,400 people.</p><h3>The role</h3><p>Own the claims-triage models that route incoming claims to straight-through processing or adjuster review: calibrated gradient-boosted classifiers, drift monitoring and quarterly recalibration, and the evaluation harness for our first LLM document-extraction features.</p><ul><li>5+ years of production ML in Python.</li><li>Experience with calibrated classifiers and monitoring.</li></ul><p>Remote in the US. Salary $175,000 to $205,000.</p>"
+  },
+  "company": {
+    "name": "Thornbury Claims Services",
+    "tier": "B",
+    "industryTags": [
+      "insurance",
+      "claims-administration"
+    ],
+    "stage": "Private equity owned",
+    "notes": "Acquired in 2024 by Granitefold Capital Partners, a private-equity firm known for deep cost cutting at its portfolio companies. Announced a 12% workforce reduction in March 2026. About 1,400 employees."
+  }
+}

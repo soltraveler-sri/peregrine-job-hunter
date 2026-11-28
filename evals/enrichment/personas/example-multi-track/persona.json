@@ -1,0 +1,8 @@
+{
+  "$comment": "The same fictional candidate with the three example tracks (applied ML, analytics data science, contract), each with its own priority, dealbreakers, routing and policy overrides.",
+  "profile": "operator/examples/operator-profile.md",
+  "scoringDirectives": "operator/examples/scoring-directives.md",
+  "tracks": "operator/examples/tracks.multi.example.json",
+  "gatePolicy": "operator/examples/gate-policy.json",
+  "filterPolicy": "operator/examples/targeting.json"
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(npm run doctor)",
+      "Bash(npm run doctor:*)",
+      "Bash(npm run jobs -- list:*)",
+      "Bash(npm run jobs -- show:*)",
+      "Bash(npm run jobs -- stats:*)",
+      "Bash(npm run feeds -- list:*)",
+      "Bash(npm run schedule)",
+      "Bash(npm run schedule -- --json)",
+      "Bash(npm run config:validate)",
+      "Bash(npm run config:validate:*)",
+      "Bash(npm run poll:once -- --dry-run:*)",
+      "Bash(npx tsc --noEmit:*)",
+      "Bash(npx vitest run:*)",
+      "Bash(npm run lint)",
+      "Bash(npm run lint:*)"
+    ],
+    "deny": [
+      "Read(./.env.local)",
+      "Read(./.env)"
+    ]
+  }
+}

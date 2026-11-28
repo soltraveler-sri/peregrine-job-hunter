@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { zodResponseFormat } from "openai/helpers/zod";
 import { createServerRegistry } from "@/steerable/registry.server";
 import { routeDeterministic } from "./deterministic";
-import { buildRouterPrompt, validateProposal } from "./model.server";
+import { buildRouterPrompt, modelRouteSchema, validateProposal } from "./model.server";
 
 function context(surfaceId = "intercepts") {
   const registry = createServerRegistry();
@@ -148,6 +150,46 @@ describe("model router contract", () => {
       ctx,
     );
     expect(output.routeClass).toBe("action_chain");
+  });
+
+  it("compiles the route schema for both providers (2026-07-29: `.optional()` stopped steering mid-run)", () => {
+    // zodResponseFormat throws at compile time, before a request is sent, on
+    // any `.optional()` field — the failure surfaced to the user as
+    // "Steering stopped safely: Zod field at `properties/actions` ...".
+    expect(() => zodResponseFormat(modelRouteSchema, "steering_route")).not.toThrow();
+    expect(() => zodOutputFormat(modelRouteSchema)).not.toThrow();
+
+    const compiled = zodResponseFormat(modelRouteSchema, "steering_route").json_schema
+      .schema as { required?: string[] };
+    expect(compiled.required?.sort()).toEqual([
+      "actions",
+      "answer",
+      "clarification",
+      "escalationReason",
+      "readTools",
+      "refusal",
+      "routeClass",
+    ]);
+  });
+
+  it("treats a null slot as an unused slot, never as a value", () => {
+    const route = validateProposal(
+      {
+        routeClass: "answer",
+        actions: null,
+        readTools: null,
+        answer: "You have four tracked applications.",
+        clarification: null,
+        refusal: null,
+        escalationReason: null,
+      },
+      context(),
+    );
+    expect(route.answer).toBe("You have four tracked applications.");
+    expect(route).not.toHaveProperty("clarification");
+    expect(route).not.toHaveProperty("refusal");
+    expect(route).not.toHaveProperty("escalationReason");
+    expect(route).not.toHaveProperty("actions");
   });
 
   it("rejects unknown and unavailable model proposals before execution", () => {

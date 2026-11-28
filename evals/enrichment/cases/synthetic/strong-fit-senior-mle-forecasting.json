@@ -1,0 +1,27 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Machine Learning Engineer, Demand Forecasting",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 180000,
+    "compMax": 215000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Marrowgate builds transportation-planning software used by about 600 shippers. We are roughly 450 people, fully remote across the US.</p><h3>The role</h3><p>You will own our demand-forecasting service end to end: hierarchical time-series models (LightGBM and PyTorch) that run nightly and are served to customers through an API. You will be the tech lead for a squad of four engineers. This role has no direct reports.</p><ul><li>Improve forecast error (WAPE) against a published quarterly target.</li><li>Own offline evaluation, drift monitoring and scheduled retraining.</li><li>Work with a six-person data-engineering team that maintains the feature pipelines.</li><li>Share an on-call rotation of one week in six.</li></ul><h3>About you</h3><ul><li>5+ years building production ML systems in Python.</li><li>Experience with forecasting or ranking models that run every day.</li><li>AWS experience (we use SageMaker, S3 and Redshift).</li></ul><p>Fully remote anywhere in the US. The team meets in person twice a year for an offsite. Base salary $180,000 to $215,000 plus equity.</p>"
+  },
+  "company": {
+    "name": "Marrowgate Logistics Software",
+    "tier": "B",
+    "industryTags": [
+      "logistics",
+      "b2b-saas"
+    ],
+    "stage": "Series C",
+    "notes": "Investor-backed, founder-led; about 450 employees."
+  }
+}

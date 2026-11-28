@@ -1,0 +1,17 @@
+{
+  "id": "no-body-title-only",
+  "strata": [
+    "no-body"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/no-body-title-only.json",
+    "titlePattern": "^Senior Machine Learning Engineer$"
+  },
+  "expectedExtractions": {
+    "companyScale": "unknown"
+  }
+}

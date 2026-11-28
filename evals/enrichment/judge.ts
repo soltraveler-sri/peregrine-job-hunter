@@ -4,7 +4,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { EnrichmentOutput } from "@/core/types";
 import { requireEnv } from "@/env";
-import { effortConfig, type LlmSlotConfig } from "@/llm/model-config";
+import { claudeCliJsonCall } from "@/llm/claude-cli";
+import {
+  effortConfig,
+  MODEL_CALL_TIMEOUT_MS,
+  providerForModel,
+  thinkingConfig,
+  type LlmSlotConfig,
+} from "@/llm/model-config";
 import { judgeOutputSchema, type JudgeOutput } from "./schemas";
 
 export const JUDGE_SYSTEM_PROMPT = readFileSync(
@@ -39,6 +46,25 @@ export interface JudgeResult {
   error?: string;
 }
 
+function judgeUserContent(request: JudgeRequest): string {
+  return JSON.stringify(
+    {
+      posting: request.posting,
+      personaSummary: request.personaSummary,
+      enrichmentOutput: request.enrichmentOutput,
+    },
+    null,
+    1,
+  );
+}
+
+/**
+ * One rubric-judge call. `claude-cli:*` models run through the local Claude
+ * Code CLI (subscription, no key; JSON asked for in the prompt and validated
+ * here); any other model name is the Anthropic API with schema-enforced
+ * output. Never throws: a failure is returned as `error` so the case stays in
+ * the denominator.
+ */
 export async function judgeEnrichment(request: JudgeRequest): Promise<JudgeResult> {
   const result: JudgeResult = {
     output: null,
@@ -49,30 +75,38 @@ export async function judgeEnrichment(request: JudgeRequest): Promise<JudgeResul
     providerCalls: 1,
   };
   try {
+    const provider = providerForModel(request.model.model);
+    if (provider === "claude-cli") {
+      const reply = await claudeCliJsonCall({
+        system: JUDGE_SYSTEM_PROMPT,
+        user: judgeUserContent(request),
+        model: request.model.model,
+        effort: request.model.effort,
+        timeoutMs: MODEL_CALL_TIMEOUT_MS,
+        // A CLI reply is prompted JSON, not schema-enforced output: tolerate an
+        // extra key the judge volunteers rather than discarding the grades.
+        schema: judgeOutputSchema.strip(),
+      });
+      result.tokensIn = reply.call.tokensIn + reply.call.cacheReadTokens + reply.call.cacheCreationTokens;
+      result.tokensOut = reply.call.tokensOut;
+      result.output = reply.output;
+      if (!reply.output) result.error = `judge reply did not validate: ${reply.reason ?? "unknown reason"}`;
+      return result;
+    }
+    if (provider !== "anthropic") {
+      throw new Error(`the rubric judge supports claude-cli:* and Anthropic API models, not ${request.model.model}`);
+    }
     const client = new Anthropic({
       apiKey: requireEnv("ANTHROPIC_API_KEY"),
-      timeout: 60_000,
+      timeout: MODEL_CALL_TIMEOUT_MS,
       maxRetries: 0,
     });
     const response = await client.messages.parse({
       model: request.model.model,
       max_tokens: 2_000,
-      thinking: { type: "adaptive" },
+      ...thinkingConfig(request.model.model),
       system: JUDGE_SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: JSON.stringify(
-            {
-              posting: request.posting,
-              personaSummary: request.personaSummary,
-              enrichmentOutput: request.enrichmentOutput,
-            },
-            null,
-            1,
-          ),
-        },
-      ],
+      messages: [{ role: "user", content: judgeUserContent(request) }],
       output_config: {
         ...effortConfig(request.model),
         format: zodOutputFormat(judgeOutputSchema),
