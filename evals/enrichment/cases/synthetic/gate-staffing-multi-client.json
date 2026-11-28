@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Machine Learning Engineer (Multiple Client Openings)",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 150000,
+    "compMax": 190000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Keystride Talent Partners is a 250-person technology staffing firm placing engineers with Fortune 500 clients.</p><p>We are building a bench of senior ML engineers for upcoming client engagements in banking, retail and healthcare. After joining our talent network you will interview with client teams as engagements open, and may move between clients as projects end.</p><ul><li>5+ years of production ML in Python.</li><li>Comfortable ramping quickly in new client environments.</li></ul><p>Remote in the US. Salary $150,000 to $190,000 while placed.</p>"
+  },
+  "company": {
+    "name": "Keystride Talent Partners",
+    "tier": "B",
+    "industryTags": [
+      "staffing"
+    ],
+    "stage": null,
+    "notes": "Technology staffing firm; about 250 employees."
+  }
+}

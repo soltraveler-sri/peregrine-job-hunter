@@ -5,6 +5,7 @@ import {
   DEFAULT_SENIORITY_POLICY,
   type FilterPolicy,
 } from "@/core/types";
+import { hasTitleTargeting, termToPattern } from "@/core/targeting";
 import { USER_AGENT, AdapterHttpError } from "./http";
 import type {
   FeedAdapter,
@@ -53,20 +54,22 @@ const INCREMENTAL_POSTED_MAX_AGE_DAYS = 30;
 const DEFAULT_CREDIT_BUDGET = 20;
 
 /**
- * Seniority split: credits prioritize sub-senior roles, with a configurable
- * carve-out for senior seats at genuinely small companies. Enforced at fetch
- * time so excluded large-company senior roles never cost a credit:
+ * Seniority split: an optional carve-out that buys senior titles only at
+ * genuinely small companies. It runs only when the filter policy names
+ * seniority terms (`title.softExclude`) and the split is on (the query's
+ * `seniorSmallCo`, else the seniority policy's `smallCompanyCarveOut`):
  *
- *  - GENERAL passes exclude senior/lead markers server-side (`job_title_not`
+ *  - GENERAL passes exclude the seniority terms server-side (`job_title_not`
  *    is substring-matched by TheirStack, so "sr " needs its trailing space to
  *    avoid tripping on words containing "sr").
- *  - A dedicated SENIOR SMALL-CO pass fetches ONLY senior-marked PM titles at
- *    companies ≤ maxEmployees (server-side `max_employee_count`). Its
- *    `job_title_or` terms are all substrings the general passes exclude, so the
- *    two are disjoint by construction — no job can be double-charged.
+ *  - A dedicated SENIOR SMALL-CO pass buys ONLY titles that carry a seniority
+ *    term AND match the include patterns, at companies at or under the
+ *    employee ceiling (server-side `max_employee_count`). Its patterns require
+ *    a term the general passes exclude, so the two are disjoint by
+ *    construction and no job is charged twice.
  *
- * Policy defaults apply when a stored feed query omits these fields; per-feed
- * seniorSmallCo / seniorSmallCoMaxEmployees values still override them.
+ * With no seniority terms there is no split: senior titles are bought like
+ * any other and the scoring step weighs seniority.
  */
 export function deriveSeniorTitleExclude(policy: FilterPolicy): string[] {
   const terms = policy.title.softExclude.flatMap((term) =>
@@ -75,34 +78,22 @@ export function deriveSeniorTitleExclude(policy: FilterPolicy): string[] {
   return [...new Set(terms)];
 }
 
-export function deriveSeniorSmallCoTitles(policy: FilterPolicy): string[] {
-  const titles = policy.title.softExclude.flatMap((term) => {
-    const normalized = term.trim().toLowerCase();
-    const variants = normalized === "sr." ? ["sr", "sr."] : [normalized];
-    return variants.flatMap((variant) => {
-      if (variant.includes("product")) return [variant];
-      if (normalized === "sr.") return [`${variant} product`];
-      if (variant.endsWith("of")) return [`${variant} product`];
-      if (["director", "vp", "vice president"].includes(variant)) {
-        return [
-          `${variant} product`,
-          `${variant} of product`,
-          `${variant}, product`,
-          `product ${variant}`,
-        ];
-      }
-      return [`${variant} product`, `product ${variant}`];
-    });
-  });
-  return [...new Set(titles)];
+/**
+ * Patterns for the senior small-company pass: a seniority term followed,
+ * anywhere later in the title, by one of the include patterns.
+ */
+export function deriveSeniorSmallCoPatterns(policy: FilterPolicy, includePatterns: readonly string[]): string[] {
+  const markers = [...new Set(policy.title.softExclude.map((term) => termToPattern(term.replace(/\.$/, ""))))];
+  if (markers.length === 0 || includePatterns.length === 0) return [];
+  return [`(?:${markers.join("|")}).*(?:${includePatterns.join("|")})`];
 }
 
-/** Starter-policy derivations exported for diagnostics and contract tests. */
-export const SENIOR_TITLE_EXCLUDE = deriveSeniorTitleExclude(DEFAULT_FILTER_POLICY);
-export const SENIOR_SMALL_CO_TITLES = deriveSeniorSmallCoTitles(DEFAULT_FILTER_POLICY);
 export const DEFAULT_SENIOR_SMALL_CO_MAX_EMPLOYEES =
   DEFAULT_SENIORITY_POLICY.smallCompanyMaxEmployees;
-/** Description phrases that signal hybrid/flex work (Pass 2 / onsite-rescue). */
+/** TheirStack accepts a bounded exclusion list; the blocklist is far shorter than this. */
+const MAX_BLOCKED_DOMAINS = 200;
+
+/** Description phrases that signal hybrid/flex work (the hybrid tier and on-site rescue). */
 const DEFAULT_HYBRID_SIGNALS = [
   "hybrid",
   "days per week",
@@ -146,8 +137,40 @@ const theirstackJobSchema = z
     discovered_at: z.string().nullish(),
     company: z.string().nullish(),
     company_object: companyObjectSchema.nullish(),
+    // Pay as posted, in its own period. The annualised fields multiply an
+    // hourly rate by 2,080, so they are not used.
+    min_salary: z.union([z.number(), z.string()]).nullish(),
+    max_salary: z.union([z.number(), z.string()]).nullish(),
+    salary_period: z.string().nullish(),
+    salary_currency: z.string().nullish(),
   })
   .loose();
+
+const COMP_PERIODS = new Set(["hour", "day", "week", "month", "year"]);
+
+/** The posted pay as canonical comp fields. Empty when it is absent, zero, or in a period we do not model. */
+export function postedComp(job: {
+  min_salary?: number | string | null;
+  max_salary?: number | string | null;
+  salary_period?: string | null;
+  salary_currency?: string | null;
+}): { compMin?: number; compMax?: number; compCurrency?: string; compPeriod?: "hour" | "day" | "week" | "month" | "year" } {
+  const period = (job.salary_period ?? "").toLowerCase();
+  if (!COMP_PERIODS.has(period)) return {};
+  const num = (v: number | string | null | undefined) => {
+    const n = typeof v === "string" ? Number(v) : v;
+    return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
+  };
+  const min = num(job.min_salary);
+  const max = num(job.max_salary);
+  if (min === undefined && max === undefined) return {};
+  return {
+    ...(min !== undefined ? { compMin: min } : {}),
+    ...(max !== undefined ? { compMax: max } : {}),
+    ...(job.salary_currency ? { compCurrency: job.salary_currency.toUpperCase() } : {}),
+    compPeriod: period as "hour" | "day" | "week" | "month" | "year",
+  };
+}
 
 const searchResponseSchema = z
   .object({
@@ -218,6 +241,19 @@ function toIsoOffset(value: string | null | undefined): string | undefined {
   return parsed.toISOString();
 }
 
+/**
+ * TheirStack's `date_posted` is usually a bare calendar date ("2026-08-31"),
+ * which `new Date()` parses as that day's midnight UTC. The clock time of the
+ * posting is simply not in the payload. Flagging the precision lets the
+ * freshness gate stop charging up to a full day of phantom age: measured from
+ * midnight, a posting first captured on the following UTC day would read as
+ * too old for an instant alert purely because of the missing clock time.
+ */
+export function postedPrecision(value: string | null | undefined): "day" | "exact" | undefined {
+  if (!value) return undefined;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? "day" : "exact";
+}
+
 /** Prefer the most ATS-like direct URL; fall back through documented alternates. */
 function pickApplyUrl(job: z.infer<typeof theirstackJobSchema>): string | null {
   for (const candidate of [job.url, job.final_url, job.source_url, job.apply_url]) {
@@ -276,10 +312,15 @@ export const theirstackAdapter: FeedAdapter = {
   ): Promise<{ postings: RawPosting[]; nextCursor: FeedCursor }> {
     const apiKey = requireEnv("THEIRSTACK_API_KEY");
     const prior = (cursor as TheirStackCursor | null) ?? null;
+    // An untargeted paid query would buy the whole firehose: never run one.
+    if (!hasTitleTargeting(query)) return { postings: [], nextCursor: prior ?? {} };
     const filterPolicy = context?.filterPolicy ?? DEFAULT_FILTER_POLICY;
     const seniorityPolicy = context?.seniorityPolicy ?? DEFAULT_SENIORITY_POLICY;
     const seniorTitleExclude = deriveSeniorTitleExclude(filterPolicy);
-    const seniorSmallCoTitles = deriveSeniorSmallCoTitles(filterPolicy);
+    const includePatterns = query.titlePatterns?.length ? query.titlePatterns : (query.titles ?? []).map(termToPattern);
+    const seniorPatterns = deriveSeniorSmallCoPatterns(filterPolicy, includePatterns);
+    const seniorSplit =
+      seniorPatterns.length > 0 && (query.seniorSmallCo ?? seniorityPolicy.smallCompanyCarveOut);
 
     // Every job returned costs 1 credit, so all fit lives in `base` — pushed
     // server-side so we never pay for a poor-fit posting. Ascending discovered_at
@@ -287,11 +328,11 @@ export const theirstackAdapter: FeedAdapter = {
     // stopped) rather than skipping — nothing is ever missed.
     //
     // Two shapes:
-    //  - TARGETED (query.companyNames): named watchlist companies we can't
-    //    board-poll; ALL workplace types (onsite included), no tech-industry gate
-    //    (the configured list is authoritative). A single pass covers these.
-    //  - GENERAL: the tech-industry gate + a remote → hybrid → (opt-in) onsite
-    //    priority sweep.
+    //  - TARGETED (query.companyNames): named watchlist companies no board
+    //    adapter can poll; every workplace type unless remote is required, no
+    //    industry filter (the user chose them). A single pass covers these.
+    //  - GENERAL: the optional industry filter + a remote → hybrid → (opt-in)
+    //    onsite priority sweep (remote only when remote is a hard requirement).
     const targeted = Boolean(query.companyNames?.length);
     const base: Record<string, unknown> = {
       order_by: [{ field: "discovered_at", desc: false }],
@@ -300,18 +341,29 @@ export const theirstackAdapter: FeedAdapter = {
       blur_company_data: false, // unblurred → real company + direct ATS URL
     };
     if (query.titleExclude?.length) base.job_title_not = query.titleExclude;
+    // Phrase-accurate title matching, and the fit that would otherwise be
+    // applied after the purchase pushed into the query.
+    if (query.titlePatterns?.length) {
+      delete base.job_title_or;
+      base.job_title_pattern_or = query.titlePatterns;
+    }
+    if (query.titleExcludePatterns?.length) base.job_title_pattern_not = query.titleExcludePatterns;
+    if (query.remoteOnly && query.descriptionContainsAny?.length)
+      base.job_description_contains_or = query.descriptionContainsAny;
+    if (query.minEmployeeCount) base.min_employee_count = query.minEmployeeCount;
+    if (query.minSalaryUsd) base.min_salary_usd = query.minSalaryUsd;
+    if (context?.blockedDomains?.length) base.company_domain_not = context.blockedDomains.slice(0, MAX_BLOCKED_DOMAINS);
     if (targeted) {
       base.company_name_or = query.companyNames;
     } else {
       if (query.industryIds?.length) base.industry_id_or = query.industryIds;
+      else if (query.industryDenyIds?.length) base.industry_id_not = query.industryDenyIds;
       if (query.seniorities?.length) base.job_seniority_or = query.seniorities;
-      // Seniority split (see SENIOR_TITLE_EXCLUDE above): general discovery
-      // passes never pay for senior/lead titles — those are only fetched by the
-      // dedicated small-co pass below. Applied in code so the live DB query row
-      // (which predates this rule) needs no migration. Targeted watchlist
-      // passes are exempt: those companies are user-chosen and their
-      // senior roles are handled by the enrichment-side seniority gate.
-      base.job_title_not = [...new Set([...(query.titleExclude ?? []), ...seniorTitleExclude])];
+      // Seniority split (see deriveSeniorTitleExclude above): when it is on,
+      // general discovery passes never pay for senior titles; the dedicated
+      // small-co pass below buys them. Targeted watchlist passes are exempt:
+      // those companies are user-chosen.
+      if (seniorSplit) base.job_title_not = [...new Set([...(query.titleExclude ?? []), ...seniorTitleExclude])];
     }
 
     const signals = query.hybridSignals?.length ? query.hybridSignals : DEFAULT_HYBRID_SIGNALS;
@@ -388,43 +440,45 @@ export const theirstackAdapter: FeedAdapter = {
     };
 
     if (targeted) {
-      // Single pass over the named companies — every workplace type at once.
-      await runTier("all", {});
+      // Single pass over the named companies: every workplace type at once,
+      // or remote postings only when remote is a hard requirement.
+      await runTier("all", query.remoteOnly ? { remote: true } : {});
       return { postings: collected, nextCursor: { tiers: nextTiers } };
     }
 
     // Priority order: remote → hybrid → senior small-co → (opt-in) onsite,
-    // spending one shared per-cycle budget — sub-senior discovery always
+    // spending one shared per-cycle budget, so sub-senior discovery always
     // outranks the senior carve-out for credits. "Drained" = returned fewer
-    // than asked (window exhausted).
+    // than asked (window exhausted). Remote as a hard requirement: nothing
+    // non-remote is bought.
     const remote = await runTier("remote", { remote: true });
-    const hybrid = await runTier("hybrid", {
-      remote: false,
-      job_description_contains_or: signals,
-    });
+    const hybrid = query.remoteOnly
+      ? { count: 0, ask: 0 }
+      : await runTier("hybrid", { remote: false, job_description_contains_or: signals });
 
-    // Senior small-co carve-out (see SENIOR_TITLE_EXCLUDE above): senior-marked
-    // PM/lead titles, ONLY at companies at/under the employee ceiling. Isolated
-    // in try/catch — a failure here (e.g. an API change around
-    // max_employee_count) must not throw away the general tiers' cursor
-    // advances, which would re-charge their jobs next cycle.
-    if (query.seniorSmallCo ?? seniorityPolicy.smallCompanyCarveOut) {
+    // Senior small-co carve-out. Isolated in try/catch: a failure here (e.g.
+    // an API change around max_employee_count) must not throw away the general
+    // tiers' cursor advances, which would re-charge their jobs next cycle.
+    if (seniorSplit) {
       const seniorExtra: Record<string, unknown> = {
-        job_title_or: seniorSmallCoTitles,
-        // The general senior exclusions must NOT apply here; the query's own
-        // excludes (marketing/designer/…) still do. `undefined` clears the
-        // base key — JSON.stringify drops it from the request body.
+        // `undefined` clears the base key; JSON.stringify drops it.
+        job_title_or: undefined,
+        job_title_pattern_or: seniorPatterns,
+        // The general seniority exclusions must NOT apply here; the query's
+        // own excludes still do.
         job_title_not: query.titleExclude?.length ? query.titleExclude : undefined,
         max_employee_count:
           query.seniorSmallCoMaxEmployees ?? seniorityPolicy.smallCompanyMaxEmployees,
       };
       try {
         await runTier("senior_remote", { ...seniorExtra, remote: true });
-        await runTier("senior_hybrid", {
-          ...seniorExtra,
-          remote: false,
-          job_description_contains_or: signals,
-        });
+        if (!query.remoteOnly) {
+          await runTier("senior_hybrid", {
+            ...seniorExtra,
+            remote: false,
+            job_description_contains_or: signals,
+          });
+        }
       } catch (error) {
         console.error(
           `theirstack senior small-co pass failed (non-fatal): ${
@@ -435,6 +489,7 @@ export const theirstackAdapter: FeedAdapter = {
     }
 
     if (
+      !query.remoteOnly &&
       query.onsiteBackfill &&
       remote.count < remote.ask &&
       hybrid.count < hybrid.ask &&
@@ -469,8 +524,10 @@ export const theirstackAdapter: FeedAdapter = {
         workplaceType: job.remote ? "remote" : job.hybrid ? "hybrid" : "unknown",
         employmentType: "unknown",
         descriptionHtml: job.description ?? "",
+        ...postedComp(job),
         applyUrl, // direct ATS URL when present → watchlist dedup collides
         postedAt: toIsoOffset(job.date_posted),
+        postedAtPrecision: postedPrecision(job.date_posted),
         raw, // full aggregator payload, incl. the aggregator's own URL
       },
       company: {
@@ -483,3 +540,46 @@ export const theirstackAdapter: FeedAdapter = {
     };
   },
 };
+
+// ---------------------------------------------------------------------------
+// Counting
+// ---------------------------------------------------------------------------
+
+/**
+ * How many postings a search would return, without fetching them. TheirStack
+ * bills one credit per returned row and requires `limit >= 1`, so the count
+ * is asked in blurred preview mode, which its docs say consumes no credits
+ * (a deprecated mode). If a blurred request fails or carries no total, one
+ * unblurred row is asked for instead, which costs one credit and says so.
+ */
+export async function countTheirStackJobs(
+  apiKey: string,
+  body: Record<string, unknown>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ total: number; credits: number } | null> {
+  const ask = async (blur: boolean): Promise<number | null> => {
+    const res = await fetchImpl(THEIRSTACK_SEARCH_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "User-Agent": USER_AGENT,
+      },
+      body: JSON.stringify({ ...body, page: 0, limit: 1, include_total_results: true, blur_company_data: blur }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS * 2),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { metadata?: { total_results?: unknown } };
+    const total = json.metadata?.total_results;
+    return typeof total === "number" ? total : null;
+  };
+  try {
+    const blurred = await ask(true);
+    if (blurred !== null) return { total: blurred, credits: 0 };
+    const plain = await ask(false);
+    return plain === null ? null : { total: plain, credits: 1 };
+  } catch {
+    return null;
+  }
+}

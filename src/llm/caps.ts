@@ -4,7 +4,7 @@ import { llmUsage, type LLM_USAGE_KINDS } from "@/db/schema";
 import { getLlmCaps } from "@/core/settings";
 
 /**
- * Weekly LLM cost ceilings (DESIGN.md §2.5), DB-backed so they survive
+ * Weekly LLM cost ceilings (docs/history/DESIGN.md §2.5), DB-backed so they survive
  * serverless cold starts. Consumption is a single conditional upsert —
  * race-safe under concurrent poll invocations.
  *
@@ -66,15 +66,52 @@ export async function tryConsume(kind: LlmUsageKind): Promise<ConsumeResult> {
  * dated variants resolve; unknown models fall back to the most expensive
  * known tier (overestimating beats silently undercounting).
  */
-const PRICING_PER_MTOK: Array<{ prefix: string; inUsd: number; outUsd: number }> = [
-  { prefix: "claude-haiku-4-5", inUsd: 1, outUsd: 5 },
-  { prefix: "claude-sonnet-4-6", inUsd: 3, outUsd: 15 },
+const PRICING_PER_MTOK: Array<{
+  prefix: string;
+  inUsd: number;
+  outUsd: number;
+  /** false = rate is a provisional estimate, not verified against the provider. */
+  confirmed?: boolean;
+}> = [
+  // Calls through the local Claude Code CLI run on the user's subscription,
+  // which is not billed per token: the ledger records their tokens and calls
+  // at $0. Listed first so the prefix wins over every model-id row.
+  { prefix: "claude-cli:", inUsd: 0, outUsd: 0, confirmed: true },
+  // Haiku 5.5, verified 2026-10-09; use the >100k rates conservatively
+  // because this ledger has no total-context argument (cache is separate).
+  { prefix: "claude-haiku-5-5", inUsd: 0.5, outUsd: 2.5, confirmed: true },
+  { prefix: "claude-haiku-4-5", inUsd: 1, outUsd: 5, confirmed: true },
+  { prefix: "claude-sonnet-4-6", inUsd: 3, outUsd: 15, confirmed: true },
+  // Sonnet 5.5 list rates, read 2026-10-06. Before the Sonnet 5 row: the
+  // table matches by prefix and takes the first hit.
+  { prefix: "claude-sonnet-5-5", inUsd: 2, outUsd: 10, confirmed: true },
   // Sonnet 5 sticker rates (intro pricing through 2026-08-31 is lower;
   // overestimating beats silently undercounting).
-  { prefix: "claude-sonnet-5", inUsd: 3, outUsd: 15 },
-  { prefix: "claude-opus", inUsd: 5, outUsd: 25 },
+  { prefix: "claude-sonnet-5", inUsd: 3, outUsd: 15, confirmed: true },
+  // Opus 5.5 list price, verified 2026-10-19; specific prefix must win.
+  { prefix: "claude-opus-5-5", inUsd: 4, outUsd: 20, confirmed: true },
+  { prefix: "claude-opus", inUsd: 5, outUsd: 25, confirmed: true },
+  // OpenAI list pricing per MTok (input, output), short context, standard
+  // tier, read from developers.openai.com/api/docs/pricing on 2026-09-23.
+  // The GPT-6 launch cut the GPT-5.6 rates, which were $1/$6 (luna) and
+  // $2.50/$15 (terra) when first recorded here in 2026-07.
+  { prefix: "gpt-6-luna", inUsd: 0.1, outUsd: 0.5, confirmed: true },
+  { prefix: "gpt-6-sol", inUsd: 2, outUsd: 10, confirmed: true },
+  // GPT-6.1 Sol: same list rates as GPT-6 Sol (read 2026-10-06).
+  { prefix: "gpt-6.1-sol", inUsd: 2, outUsd: 10, confirmed: true },
+  { prefix: "gpt-5.6-luna", inUsd: 0.2, outUsd: 1.2, confirmed: true },
+  { prefix: "gpt-5.6-terra", inUsd: 2, outUsd: 12, confirmed: true },
 ];
 const FALLBACK_PRICING = { inUsd: 5, outUsd: 25 };
+
+/**
+ * Whether a model's cost rate is verified. False when the model has no table
+ * entry (fallback-priced) OR its entry is flagged provisional. Cost reporting
+ * uses this to mark figures "estimated" rather than presenting them as final.
+ */
+export function isPricingConfirmed(model: string): boolean {
+  return PRICING_PER_MTOK.some((p) => model.startsWith(p.prefix) && p.confirmed === true);
+}
 
 export function estimateCostMicroUsd(
   model: string,
@@ -98,14 +135,14 @@ export async function recordUsage(
   model: string,
   tokensIn: number,
   tokensOut: number,
-  options: { countCalls?: number } = {},
+  options: { countCalls?: number; extraCostMicroUsd?: number } = {},
 ): Promise<void> {
   // classifier/enrichment calls are already counted by tryConsume (cap
   // accounting); uncapped kinds (agent) pass countCalls to be counted here.
   const calls = options.countCalls ?? 0;
   try {
     const db = getDb();
-    const cost = estimateCostMicroUsd(model, tokensIn, tokensOut);
+    const cost = estimateCostMicroUsd(model, tokensIn, tokensOut) + (options.extraCostMicroUsd ?? 0);
     await db.execute(sql`
       insert into ${llmUsage} (day, kind, count, tokens_in, tokens_out, cost_micro_usd)
       values (${weekStartUtc()}, ${kind}, ${calls}, ${tokensIn}, ${tokensOut}, ${cost})

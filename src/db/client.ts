@@ -9,7 +9,7 @@ import * as schema from "./schema";
  * Driver selection by connection string:
  *
  *  - Neon hosts use the Neon serverless (HTTP) driver — one stateless request
- *    per query, the right shape for Vercel functions (DESIGN.md §2.6).
+ *    per query, the right shape for Vercel functions (docs/history/DESIGN.md §2.6).
  *  - Any other Postgres (local `localhost:5432`, Docker, RDS, Supabase, …)
  *    uses node-postgres, so a cloned repo runs against a plain local database
  *    with no Neon account. Override auto-detection with DB_DRIVER=neon|pg.

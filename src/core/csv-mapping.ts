@@ -17,6 +17,7 @@ export const CANONICAL_FIELDS = [
   "notes",
   "ats_type",
   "ats_slug",
+  "owner",
 ] as const;
 export type CanonicalField = (typeof CANONICAL_FIELDS)[number];
 export type ColumnMap = Record<CanonicalField, string | null>;
@@ -38,6 +39,7 @@ const HEADER_ALIASES: Record<CanonicalField, string[]> = {
   notes: ["notes", "note", "comments", "fit_rationale", "rationale"],
   ats_type: ["ats_type", "ats_platform", "ats", "platform"],
   ats_slug: ["ats_slug", "ats_token", "ats_id", "board_token", "board_slug"],
+  owner: ["owner", "ownership"],
 };
 
 export function normalizeHeader(header: string): string {
@@ -69,9 +71,10 @@ export function mapHeadersDeterministic(headers: string[]): MappingResult {
 // Value coercions (deterministic only)
 // ---------------------------------------------------------------------------
 
-export function coerceTier(value: string): "A" | "B" {
+export function coerceTier(value: string): "A" | "B" | "W" {
   const v = value.trim().toLowerCase().replace(/^tier\s*/, "");
   if (/^(a|1|2a)$/.test(v)) return "A";
+  if (/^(w|watch)$/.test(v)) return "W"; // watch tier → slowest cadence
   return "B"; // 2b, 3, b, blank, anything else → the slower cadence
 }
 
@@ -97,11 +100,30 @@ export function coerceStage(value: string): string {
   return STAGE_MAP[value.trim().toLowerCase()] ?? "";
 }
 
-const KNOWN_ATS = new Set(["greenhouse", "lever", "ashby"]);
+/** Every board-pollable ATS (mirrors ATS_TYPES minus "unknown"). */
+const KNOWN_ATS = new Set([
+  "greenhouse",
+  "lever",
+  "ashby",
+  "breezy",
+  "smartrecruiters",
+  "workday",
+]);
 
 export function coerceAtsType(value: string): string {
   const v = value.trim().toLowerCase();
   return KNOWN_ATS.has(v) ? v : ""; // "custom"/unknown → resolver decides
+}
+
+/**
+ * The operator's ownership override: one of the judge's
+ * `ownership` values, or "" to leave ownership to the model. Anything else is
+ * dropped rather than guessed.
+ */
+const OWNER_VALUES = new Set(["independent", "public", "pe_lean_cut", "pe_other", "unknown"]);
+export function coerceOwner(value: string): string {
+  const v = value.trim().toLowerCase();
+  return OWNER_VALUES.has(v) ? v : "";
 }
 
 export function coerceUrl(value: string): string {
@@ -118,17 +140,29 @@ export function remapRecords(
   const get = (record: Record<string, string>, field: CanonicalField) =>
     map[field] ? (record[map[field]!] ?? "").trim() : "";
   return records.map((record) => {
-    const atsType = coerceAtsType(get(record, "ats_type"));
+    let atsType = coerceAtsType(get(record, "ats_type"));
+    let atsSlug = atsType ? get(record, "ats_slug") : "";
+    // Workday coordinates are "{tenant}/{wd}/{site}" (see adapters/workday.ts).
+    // A bare site name from a research export would poll-crash, so drop the
+    // pair and let URL detection / the resolver derive the real coordinates.
+    if (atsType === "workday" && atsSlug.split("/").filter(Boolean).length !== 3) {
+      atsType = "";
+      atsSlug = "";
+    }
     return {
       name: get(record, "name"),
       careers_url: coerceUrl(get(record, "careers_url")),
       tier: coerceTier(get(record, "tier")),
       industry_tags: get(record, "industry_tags"),
       stage: coerceStage(get(record, "stage")),
-      notes: get(record, "notes").slice(0, 400),
+      // Notes reach the scoring prompt, and the operator's longest real notes
+      // (placement history, watch reasons) run past 400 characters, which cut
+      // two of them mid-word. Still bounded.
+      notes: get(record, "notes").slice(0, 2000),
       ats_type: atsType,
       // a slug is only meaningful alongside a pollable ats_type
-      ats_slug: atsType ? get(record, "ats_slug") : "",
+      ats_slug: atsSlug,
+      owner: coerceOwner(get(record, "owner")),
     };
   });
 }

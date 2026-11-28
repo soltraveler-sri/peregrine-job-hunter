@@ -1,0 +1,22 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Telehealth Registered Nurse (Remote)",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "descriptionHtml": "<p>Wrenfield Telehealth provides virtual urgent care. We are about 600 people.</p><h3>The role</h3><p>Triage patients by phone and video, document assessments in our EHR, and escalate to on-call physicians following clinical protocols.</p><ul><li>Active RN license and multistate (NLC) licensure.</li><li>Two years of acute-care or triage nursing experience.</li><li>Rotating shifts including some weekends.</li></ul><p>Remote in the US.</p>"
+  },
+  "company": {
+    "name": "Wrenfield Telehealth",
+    "tier": "B",
+    "industryTags": [
+      "healthcare"
+    ],
+    "stage": null,
+    "notes": "About 600 employees."
+  }
+}

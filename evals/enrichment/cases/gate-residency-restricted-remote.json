@@ -1,0 +1,18 @@
+{
+  "id": "gate-residency-restricted-remote",
+  "strata": [
+    "gate",
+    "remote-residency"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/gate-residency-restricted-remote.json",
+    "titlePattern": "^Senior Data Scientist, Fraud Modeling$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

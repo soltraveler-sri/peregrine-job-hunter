@@ -1,0 +1,18 @@
+{
+  "id": "gate-below-pay-floor",
+  "strata": [
+    "gate",
+    "pay-floor"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/gate-below-pay-floor.json",
+    "titlePattern": "^Senior Machine Learning Engineer, Pricing Models$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

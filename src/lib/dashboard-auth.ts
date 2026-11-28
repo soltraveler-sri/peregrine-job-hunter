@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { requireEnv } from "@/env";
 
 /**
- * Minimal password cookie gate (DESIGN.md §10, PR-6): single shared
+ * Minimal password cookie gate (docs/history/DESIGN.md §10, PR-6): single shared
  * DASHBOARD_PASSWORD, no auth library, no users. The cookie value is an
  * HMAC derived from the password — the password itself never leaves the
  * login form, and rotating DASHBOARD_PASSWORD invalidates every session.

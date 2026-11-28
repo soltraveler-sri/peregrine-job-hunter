@@ -37,6 +37,7 @@ const snapshots: Record<string, Record<string, unknown>> = {
     "job.track_status": null,
     "job.route": "instant",
     "job.apply_url_present": true,
+    "job.gate_readouts": ["remote pass · in-house"],
   },
   "watchlist.facts": {
     "counts.by_status": { active: 1, paused: 0, resolve_failed: 0, discovered: 0, ignored: 0 },
@@ -46,25 +47,10 @@ const snapshots: Record<string, Record<string, unknown>> = {
     "poll.last_at": null,
     "poll_window.active_now": true,
   },
-  "letters.facts": {
-    "documents.count_by_kind": {
-      resume: 1,
-      cover_letter_example: 1,
-      portfolio: 0,
-      style_guide: 1,
-      other: 0,
-    },
-    "instructions.present": true,
-    "connected_job.id": "00000000-0000-4000-8000-000000000001",
-    "conversation.model": "claude-sonnet-5",
-    "draft.attached": false,
-  },
   "settings.facts": {
     "caps.weekly": { classifier: 400, enrichment: 350 },
     "freshness.windows": { max_ingest_hours: 48, instant_max_hours: 24 },
     "seniority.policy": {
-      escalate_accessible_roles: true,
-      accessible_pm_max_years: 5,
       small_company_carve_out: true,
       small_company_max_employees: 20,
     },

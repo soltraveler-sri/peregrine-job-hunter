@@ -5,7 +5,7 @@ import type { BoardAdapter, DetectResult, RawPosting } from "./types";
 import { fetchJson } from "./http";
 
 /**
- * Lever Postings API adapter (DESIGN.md §5.1).
+ * Lever Postings API adapter (docs/history/DESIGN.md §5.1).
  * Endpoint: GET https://api.lever.co/v0/postings/{slug}?mode=json
  *
  * Structured fields (verified against live fixtures 2026-06-11):

@@ -1,4 +1,4 @@
-export type SurfaceId = "intercepts" | "job-detail" | "watchlist" | "letters" | "settings" | "ops";
+export type SurfaceId = "intercepts" | "job-detail" | "watchlist" | "settings" | "ops";
 export interface NavigationDirective { kind: "navigate"; surface: SurfaceId }
 
 /** Navigation is deliberately client-applied: this server executor changes no durable state. */

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { CanonicalJobPostingDraft } from "./types";
 
 /**
- * Fingerprint — the cross-source dedup key (DESIGN.md §4.2).
+ * Fingerprint — the cross-source dedup key (docs/history/DESIGN.md §4.2).
  *
  * Primary: sha256(canonicalize(applyUrl)), canonicalize = lowercase host,
  * strip query params and trailing slashes. Fallback when applyUrl is

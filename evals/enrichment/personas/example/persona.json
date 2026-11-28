@@ -1,0 +1,8 @@
+{
+  "$comment": "The fictional example candidate (a remote ML / data-science candidate) exactly as shipped in operator/examples, with one track. The filter policy stands in for operator/examples/targeting.json: the title, location, employment-type and routing parts of it.",
+  "profile": "operator/examples/operator-profile.md",
+  "scoringDirectives": "operator/examples/scoring-directives.md",
+  "tracks": "operator/examples/tracks.json",
+  "gatePolicy": "operator/examples/gate-policy.json",
+  "filterPolicy": "operator/examples/targeting.json"
+}

@@ -5,7 +5,7 @@ import type { BoardAdapter, DetectResult, RawPosting } from "./types";
 import { decodeHtmlEntities, fetchJson } from "./http";
 
 /**
- * Greenhouse Job Board API adapter (DESIGN.md §5.1).
+ * Greenhouse Job Board API adapter (docs/history/DESIGN.md §5.1).
  * Endpoint: GET https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true
  *
  * Greenhouse exposes no reliable structured workplace data — location is free

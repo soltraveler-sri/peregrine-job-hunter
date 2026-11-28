@@ -1,11 +1,13 @@
 import { z } from "zod";
 import type { CompanyRecord } from "@/db/schema";
 import type { CanonicalJobPostingDraft, EmploymentType, WorkplaceType } from "@/core/types";
-import type { BoardAdapter, DetectResult, RawPosting } from "./types";
-import { AdapterHttpError, fetchJson, postJson } from "./http";
+import type { BoardAdapter, DetectResult, FetchHints, RawPosting } from "./types";
+import { AdapterHttpError, fetchJson, fetchText, postJson } from "./http";
+import { planDetailFetches } from "./detail-plan";
+import { jobPostingDescriptionFromHtml } from "./json-ld";
 
 /**
- * Ashby Posting API adapter (DESIGN.md §5.1, corrected against live
+ * Ashby Posting API adapter (docs/history/DESIGN.md §5.1, corrected against live
  * behavior 2026-06-11): the documented POST shape returns 401; the GET
  * variant works and includes compensation when published.
  * Endpoint: GET https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true
@@ -32,7 +34,16 @@ import { AdapterHttpError, fetchJson, postJson } from "./http";
  * are empty and freshness leans on firstSeenAt for non-baseline polls — the
  * proxy DESIGN-V2 §5.6 already endorses once a baseline exists; the first poll
  * grounds the back-catalog regardless.
+ *
+ * Bodiless fallback rows: the hosted posting page carries the body as
+ * schema.org JSON-LD, so postings
+ * whose title could pass the filter get one, stored bodiless rows first, at
+ * most ASHBY_DETAIL_CAP per board per poll: the hosted pages share the same
+ * per-IP budget as the board query, and the titles the net admits are a small
+ * share of any board. A row still without a body is held for a day, then scored on
+ * its title.
  */
+export const ASHBY_DETAIL_CAP = 8;
 
 const ashbyJobSchema = z
   .object({
@@ -180,7 +191,7 @@ function graphqlPostingToRaw(posting: GraphqlPosting, slug: string): RawPosting 
   };
 }
 
-async function fetchPostingsViaGraphql(slug: string): Promise<RawPosting[]> {
+async function fetchPostingsViaGraphql(slug: string, deadlineMs?: number, hints?: FetchHints): Promise<RawPosting[]> {
   const board = gqlBoardSchema.parse(
     await postJson(GRAPHQL_URL, {
       operationName: "ApiJobBoardWithTeams",
@@ -193,7 +204,24 @@ async function fetchPostingsViaGraphql(slug: string): Promise<RawPosting[]> {
   if (!board) {
     throw new AdapterHttpError("HTTP 404", 404, `${GRAPHQL_URL} (board ${slug})`);
   }
-  return board.jobPostings.map((posting) => graphqlPostingToRaw(posting, slug));
+  const raws = board.jobPostings.map((posting) => graphqlPostingToRaw(posting, slug) as Record<string, unknown>);
+  const queue = planDetailFetches(
+    raws.map((raw) => ({ title: String(raw.title), applyUrl: String(raw.jobUrl) })),
+    hints,
+    ASHBY_DETAIL_CAP,
+  );
+  let failed = 0;
+  for (const index of queue) {
+    if (deadlineMs != null && Date.now() >= deadlineMs) break;
+    try {
+      const description = jobPostingDescriptionFromHtml(await fetchText(String(raws[index].jobUrl)));
+      if (description) raws[index].descriptionHtml = description;
+    } catch {
+      failed += 1; // no body this poll; the row is held and retried
+    }
+  }
+  if (failed > 0) console.warn(JSON.stringify({ at: "ashbyDetail", board: slug, failed }));
+  return raws;
 }
 
 const WORKPLACE_MAP: Record<string, WorkplaceType> = {
@@ -232,7 +260,7 @@ export const ashbyAdapter: BoardAdapter = {
     };
   },
 
-  async fetchPostings(company: CompanyRecord): Promise<RawPosting[]> {
+  async fetchPostings(company: CompanyRecord, deadlineMs?: number, hints?: FetchHints): Promise<RawPosting[]> {
     if (!company.atsSlug) throw new Error(`company ${company.name} has no atsSlug`);
     const url = `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(company.atsSlug)}?includeCompensation=true`;
     try {
@@ -246,7 +274,7 @@ export const ashbyAdapter: BoardAdapter = {
       // Posting API not enabled for this org → fall back to the hosted-board
       // GraphQL endpoint. Any other error (timeout, 5xx, malformed) propagates.
       if (error instanceof AdapterHttpError && error.status === 404) {
-        return fetchPostingsViaGraphql(company.atsSlug);
+        return fetchPostingsViaGraphql(company.atsSlug, deadlineMs, hints);
       }
       throw error;
     }
@@ -294,7 +322,7 @@ export const ashbyAdapter: BoardAdapter = {
       (component) => (component.compensationType ?? "").toLowerCase() === "salary",
     );
     // Boards can publish bands per currency (Ramp lists USD and CAD);
-    // prefer USD — the operator's market — else take the first.
+    // prefer USD, else take the first.
     const salary =
       salaryComponents.find((c) => (c.currencyCode ?? "").toUpperCase() === "USD") ??
       salaryComponents[0];

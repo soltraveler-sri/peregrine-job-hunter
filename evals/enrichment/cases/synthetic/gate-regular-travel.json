@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Data Scientist, Yield Forecasting",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 170000,
+    "compMax": 200000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Furrowline sells crop-planning software to growers. We are about 350 people.</p><h3>The role</h3><p>Own the yield-forecasting models that growers use to plan planting and sales: spatio-temporal features from weather and soil data, gradient-boosted and deep models, production serving and forecast-error tracking every season.</p><ul><li>5+ years building production forecasting models.</li><li>Python, SQL, cloud ML tooling.</li></ul><h3>Travel</h3><p>This role travels about 30% of the time to grower sites and field trials across the Midwest, typically two trips a month during the growing season.</p><p>Remote in the US. Salary $170,000 to $200,000.</p>"
+  },
+  "company": {
+    "name": "Furrowline Agronomics",
+    "tier": "B",
+    "industryTags": [
+      "agtech"
+    ],
+    "stage": "Series C",
+    "notes": "About 350 employees."
+  }
+}

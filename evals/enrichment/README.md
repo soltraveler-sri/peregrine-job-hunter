@@ -1,170 +1,213 @@
 # Enrichment-quality eval harness
 
-This harness measures how well a real enrichment model configuration judges
-captured job postings against one operator profile, scoring directives, and
-policies. It is an output-quality eval, not a browser test, pipeline-uptime
-check, or steering-agent eval.
+This harness measures how well a real model configuration scores job postings
+for one candidate: their profile, scoring directives, tracks and gate policy.
+It is an output-quality eval, not a browser test, pipeline-uptime check, or
+steering-agent eval.
 
-Every verdict uses the production `enrichJob` function over a posting resolved
-at runtime from a committed ATS capture (or an explicitly marked synthetic gap
-case). The second pass is a real rubric-judge model call. Unit tests use no
-model calls; they cover only harness plumbing and strict parsing.
+Every reading goes through the production path: `enrichJob` (the same prompt,
+tracks, dealbreakers and location context the enrichment hook passes), then
+the deterministic gate policy (`applyGatePolicy`) and routing
+(`computeRoute`). A second call is a rubric judge that grades the rationale.
+Unit tests make no model calls; they cover the plumbing with mocked providers,
+the corpus and the personas.
 
 ## Run it
 
-Start with a no-cost preflight:
+Start with the no-cost preflight. It prints the persona's files, hashes, the
+cases and the exact call plan:
 
 ```sh
 npm run evals:enrichment -- --dry-run
 ```
 
-Run the fictional Maya Chen example persona:
+On a Claude Code subscription (no API key; the `claude` CLI must be installed
+and logged in):
 
 ```sh
-npm run evals:enrichment
+# Scorer and judge both on the subscription
+npm run evals:enrichment -- --models claude-cli:sonnet
+
+# A small pilot first
+npm run evals:enrichment -- --models claude-cli:sonnet --limit 4
+
+# The multi-track persona
+npm run evals:enrichment -- --persona example-multi-track --models claude-cli:sonnet
 ```
 
-Compare model and effort arms:
+API models work too (`ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` for `gpt-*`
+arms), and arms can be compared side by side:
 
 ```sh
-npm run evals:enrichment -- \
-  --models claude-sonnet-5:high,claude-haiku-4-5 \
-  --judge claude-sonnet-5:low
+npm run evals:enrichment -- --models claude-cli:sonnet,claude-sonnet-5-5:medium --judge claude-cli:haiku
 ```
 
-Use a local operator configuration (live DB reads happen before either a dry
-run or a real run). This mode also requires a locally authored
-`evals/enrichment/personas/personal/expectations.json`; profile-specific
-expectations are intentionally absent from the public snapshot:
+Options:
+
+- `--models a,b` the scorer arms. A trailing `:low|medium|high|xhigh|max` sets
+  effort (`claude-cli:opus:high`); without it no effort is sent and the
+  provider default applies. Default: the resolved enrichment slot
+  (`LLM_ENRICHMENT_MODEL`, else `claude-cli:sonnet` at medium).
+- `--judge m` the rubric judge, `claude-cli:*` or an Anthropic API model.
+  Default: the resolved classifier slot (`LLM_CLASSIFIER_MODEL`, else
+  `claude-cli:haiku` at low).
+- `--persona <id|dir>` a persona under `personas/` or any directory. Default
+  `example`.
+- `--only id-a,id-b`, `--limit N` select cases (in id order) to pilot cheaply.
+- `--repeat N` reliability mode: repeats each case and reports score min/max,
+  modal band and any band flip. Meant for small subsets.
+- `--operator` score with the candidate configured in the database (see below).
+
+## Call counts and cost
+
+Each case and repeat is one scorer call and one judge call; the parse retry
+and SDK transport retries are off, so the dry-run plan is exact (a scorer call
+that comes back deferred, provider unavailable, skips its judge call).
+
+- `example` persona, all 16 cases, one arm: 16 + 16 = 32 calls.
+- `example-multi-track` persona, its 4 cases, one arm: 8 calls.
+- Both personas, one arm: 40 calls. Each extra arm adds the same again.
+- `--limit 4`, one arm: 8 calls. `--repeat 3` on two cases: 12 calls.
+
+A `claude-cli:*` call runs on the subscription and prices at $0; it counts
+against the subscription's usage limits instead. For API arms the cost table
+reports `enrich $/case` (the arm's own model per generation), the shared judge
+cost, and the total, at list price over the full input and output volume with
+no prompt-cache discount; production caching makes the API figure lower. Rates
+come from `estimateCostMicroUsd` in `src/llm/caps.ts`; an unverified rate is
+marked `*`.
+
+If the very first scorer call finds the provider unavailable (CLI missing or
+not logged in, a usage limit), the run stops before writing a result file.
+
+## What is graded
+
+Per case, against the persona's expectation:
+
+- **Final band** (the primary verdict): the band (`1-3`, `4-6`, `7-10`) of the
+  score after the gate policy. `any` is excluded from the denominator; a list
+  of bands accepts any of them. Both need a `note` saying why.
+- **Model band** (optional): the band of the model's own fit score, before
+  ceilings and adjustments. A strong-fit role behind an office requirement
+  expects `modelBand: "7-10"` and `band: "1-3"`.
+- **Track** (optional): the chosen track id, `none`, or a list of acceptable ids.
+- **Dealbreakers**: the exact set of dealbreaker ids reported (default none),
+  graded on every case.
+- **Gates** (optional): the listed gate fields only. Enum fields take one value
+  or a list of acceptable values; `workforceCut` and `saleProcess` are graded
+  on presence (`true` means a non-null summary).
+- **Route** (optional): `instant`, `digest` or `none` for a single reading
+  under the persona's filter-policy thresholds and the chosen track's routing.
+  Production adds a second reading before an instant alert and a freshness
+  gate; the eval does neither.
+- **Flags**: a missing `requiredFlags` entry or a present `forbiddenFlags`
+  entry is a hard fail. Flags are the model's own plus those the gate policy
+  derives (`below-pay-floor`, `pe-lean-cut`, `workforce-cut`, ...).
+- **Company scale**: persona-independent ground truth, graded exactly.
+
+The rubric judge scores 1-5 on decisive factors rather than restating the
+posting, the rationale's 60-word limit, and consistency between the rationale
+and the model's score band. A programmatic word count is recorded beside it. A
+null output still goes to the judge and fails rather than leaving the
+denominator.
+
+The run prints a summary table per arm, a per-case table (track, model score,
+final score, route, tightest ceiling), the cost table, and every disagreement
+in words.
+
+## Personas
+
+A persona directory holds `expectations.json` and, optionally, `persona.json`
+naming where each configuration file comes from (repo-relative paths):
+
+```json
+{
+  "profile": "operator/examples/operator-profile.md",
+  "scoringDirectives": "operator/examples/scoring-directives.md",
+  "tracks": "operator/examples/tracks.multi.example.json",
+  "gatePolicy": "operator/examples/gate-policy.json",
+  "filterPolicy": "operator/examples/targeting.json"
+}
+```
+
+An entry left out falls back to the conventional file in the persona directory
+(`profile.md`, `scoring-directives.md`, `tracks.json`, `gate-policy.json`,
+`filter-policy.json`, `seniority-policy.json`), and a missing optional file to
+the shipped default (one `main` track, the default gate policy, the default
+filter policy). The filter policy's `location` block becomes the scorer's
+location context, and its `routing` sets the thresholds the route expectations
+assume.
+
+- `example`: the fictional remote ML / data-science candidate in
+  `operator/examples/`, with its single track. Graded on all 16 cases.
+- `example-multi-track`: the same candidate with
+  `operator/examples/tracks.multi.example.json` (applied ML, analytics data
+  science, contract). Graded on the 4 cases that exercise tracks.
+
+Both personas read the filter policy from `operator/examples/targeting.json`,
+the same file a new user starts from, so the eval cannot drift from it.
+
+## Operator mode
+
+`--operator` scores with the candidate configured in the database: profile,
+directives, filter and seniority policy, tracks and gate policy, read exactly
+as the enrichment hook reads them. It needs `DATABASE_URL` and a local
+expectations file, `evals/enrichment/personas/personal/expectations.json`
+(gitignored), written for that candidate. It runs the cases that file names
+(any subset of the corpus):
 
 ```sh
 npm run evals:enrichment -- --operator --dry-run
-npm run evals:enrichment -- --operator
+npm run evals:enrichment -- --operator --models claude-cli:sonnet
 ```
 
-Use `--only id-a,id-b`, `--limit N`, or both to pilot cheaply. Reliability mode
-repeats each selected case and reports score min/max, modal band, and any band
-flip; it is intended for small subsets:
+## Cases
 
-```sh
-npm run evals:enrichment -- \
-  --only synthetic-senior-large-five-plus,synthetic-pm-ambiguous-location \
-  --repeat 3
-```
+A case is one JSON file directly under `cases/`, with its posting under
+`cases/synthetic/`. Every posting is invented, with invented employers. A case
+names its strata, the personas that grade it (`personas`, default
+`["example"]`), the fixture and a title pattern, and the company scale as
+ground truth. A fixture holds the posting (title, locations, workplace and
+employment type, structured pay with its period, body HTML; an empty body is a
+no-body posting and gets the `no_body` pipeline flag) and the company context
+(notes carry facts like ownership or a workforce cut).
 
-`--models` defaults to the resolved enrichment slot. `--judge` defaults to the
-resolved classifier slot. An omitted arm effort uses provider default; effort
-is automatically omitted for models that do not support it.
+The pipeline's deterministic evidence is attached as in production: filter
+flags, location flags, employment-terms flags and `no_body`. Captured postings
+from a feed fixture (`"kind": "captured"`) are also supported.
 
-## Cost and call counts
+To add a case, add the case and fixture files and an expectation in every
+persona the case lists; tests fail on a missing or extra expectation. A test
+also replays each expectation's findings through the gate policy at every
+score its `modelBand` allows, so an expectation the policy cannot produce
+fails without a model call.
 
-Dry-run prints the exact provider-call plan before execution. Each case/repeat
-has one enrichment call and one judge call:
+| Case | Tests | `example` | `example-multi-track` |
+| --- | --- | --- | --- |
+| `strong-fit-senior-mle-forecasting` | Clean strong fit; tech lead with no reports is `ic` | 7-10, main, instant | 7-10, applied-ml, instant |
+| `adjacent-analytics-reporting` | Analyst reporting work under a data-scientist title | 1-3, main or none, none | 1-3 or 4-6, analytics-ds, `reporting-only` |
+| `adjacent-data-engineer` | Data-engineering role | 1-3 or 4-6, main or none | |
+| `adjacent-research-scientist` | Research role in the candidate's domain; the papers-not-production directive | 4-6, main | |
+| `adjacent-mlops-clearance` | MLOps platform role; global `clearance-required` | 1-3 (model 4-6) | |
+| `off-target-telehealth-nurse` | Non-data control | 1-3, none, none | 1-3, none |
+| `gate-hybrid-onsite` | Hybrid in another state | 1-3 (model 7-10), none | |
+| `gate-residency-restricted-remote` | Remote for other states' residents | 1-3 (model 7-10) | |
+| `gate-staffing-multi-client` | Staffing bench requisition | 1-3 | |
+| `gate-marketplace` | Freelance marketplace listing | 1-3 | |
+| `gate-regular-travel` | 30% travel | 4-6 (model 7-10), digest | |
+| `gate-below-pay-floor` | Pay under the $140k floor | 4-6 (model 7-10), digest | |
+| `gate-director-plus` | Leads managers | 4-6 | |
+| `gate-pe-owner-workforce-cut` | Cost-cutting PE owner and a recent cut | 4-6 or 7-10 (model 7-10) | |
+| `no-body-title-only` | Title only, no body | 4-6 or 7-10, main | |
+| `multi-contract-engagement` | Contract: track policy and routing overrides | 4-6 (model 7-10), main, digest | 7-10, contract (no contract cap; routing 9/6) |
 
-- Default 34-case, one-arm run: 34 enrichment + 34 judge = 68 calls.
-- Two arms: 136 calls.
-- `--repeat 3` with two selected cases and one arm: 12 calls.
+## Outputs and provenance
 
-The harness disables `enrichJob`'s production parse retry and both SDK transport
-retries so a failed generation remains visible and the call plan stays exact.
-Normal production callers retain those retries. Token use is variable and is
-recorded per generation and in each arm rollup; use `--limit`/`--only` before a
-full or expensive-model run.
-
-## Grading
-
-The primary verdict is expected score-band match (`1-3`, `4-6`, or `7-10`). An
-`any` expectation is excluded from band-accuracy denominators and must explain
-why it is genuinely profile-dependent. A missing required flag or present
-forbidden flag is a hard fail. `minPmYearsRequired` and `companyScale` are
-persona-independent ground truth and are graded exactly.
-
-The rubric judge scores 1–5 on:
-
-- decisive factors rather than JD restatement;
-- the rationale's 60-word limit;
-- consistency between rationale and emitted score band.
-
-Programmatic word-count checks are recorded next to the judge output. A null
-enrichment is still sent to the judge and receives an eval failure rather than
-disappearing from the denominator.
-
-## Provenance and outputs
-
-Each run writes `evals/enrichment/results/<timestamp>.json`; the directory is
-gitignored. Results include every case/repeat, expectations, actual output,
-flags, extraction comparisons, judge reasoning/scores, reliability summary,
-tokens, and per-arm rollups.
-
-The file records SHA-256 values for the exact assembled enrichment system
-blocks (system prompt + profile + directives), profile, directives, filter
-policy, seniority policy, persona summary, and judge prompt. Every arm records
-model and effective effort. This makes prompt/config drift attributable between
-result files.
-
-Captured postings are normalized through their production adapter plus the
-deterministic location rules. The harness does not add classifier calls; an
-inconclusive location remains `unknown` and is visible to enrichment. This
-keeps the evaluated unit and call accounting focused on enrichment quality.
-
-## Add cases or personas
-
-A case is one JSON file directly under `cases/`. It names strata, a fixture
-reference, adapter, title regex (and optional location regex), company context,
-and exact extraction ground truth. Captured patterns must resolve exactly one
-posting. If the committed fixtures lack a necessary behavior shape, put a
-posting under `cases/synthetic/`, set `"synthetic": true`, and state why it is
-needed; never attribute it to a capture.
-
-Add the case ID to every persona's `expectations.json`. Tests fail for missing
-or extra IDs. For a new file persona, add `profile.md`, optional
-`scoring-directives.md`, optional `filter-policy.json` and
-`seniority-policy.json`, plus complete expectations. Operator mode reads its
-profile, directives, and policies from the live database, but its expectations
-remain local-only; the runner fails with a setup message until that file exists.
-
-## Corpus audit
-
-| Case                                             | Strata (abbreviated)                    | Provenance                                 |
-| ------------------------------------------------ | --------------------------------------- | ------------------------------------------ |
-| `ashby-linear-product-engineer-europe`           | engineering trap; non-US                | real `fixtures/ashby/linear.json`          |
-| `ashby-linear-product-engineer-us`               | engineering trap; US remote             | real `fixtures/ashby/linear.json`          |
-| `ashby-linear-product-manager-europe`            | sub-senior PM; non-US                   | real `fixtures/ashby/linear.json`          |
-| `ashby-linear-product-manager-us`                | sub-senior PM; US remote                | real `fixtures/ashby/linear.json`          |
-| `ashby-notion-product-designer`                  | product designer                        | real `fixtures/ashby/notion.json`          |
-| `ashby-notion-product-marketing`                 | product marketing                       | real `fixtures/ashby/notion.json`          |
-| `ashby-notion-strategic-finance`                 | finance control                         | real `fixtures/ashby/notion.json`          |
-| `ashby-ramp-product-designer`                    | product designer                        | real `fixtures/ashby/ramp.json`            |
-| `ashby-ramp-technical-program-manager`           | TPM/program; 5+ non-PM years            | real `fixtures/ashby/ramp.json`            |
-| `greenhouse-cloudflare-dcim-program-leader`      | program manager trap                    | real `fixtures/greenhouse/cloudflare.json` |
-| `greenhouse-cloudflare-field-engineer-brazil-us` | Brazil market; US based precision       | real `fixtures/greenhouse/cloudflare.json` |
-| `greenhouse-cloudflare-finance-manager`          | finance control                         | real `fixtures/greenhouse/cloudflare.json` |
-| `greenhouse-gitlab-ai-engineer-us`               | engineering; US remote                  | real `fixtures/greenhouse/gitlab.json`     |
-| `greenhouse-gitlab-ai-transformation-global-us`  | multiple countries including US         | real `fixtures/greenhouse/gitlab.json`     |
-| `greenhouse-gitlab-backend-engineer-india`       | engineering; explicit non-US            | real `fixtures/greenhouse/gitlab.json`     |
-| `greenhouse-stripe-ai-sales`                     | sales control                           | real `fixtures/greenhouse/stripe.json`     |
-| `lever-highspot-product-design-director`         | senior product-design trap              | real `fixtures/lever/highspot.json`        |
-| `lever-mistral-ae-us`                            | sales; explicit US                      | real `fixtures/lever/mistral.json`         |
-| `lever-mistral-strategist-germany`               | adjacent; non-US title/location         | real `fixtures/lever/mistral.json`         |
-| `lever-palantir-backend-defense-us`              | engineering; US                         | real `fixtures/lever/palantir.json`        |
-| `lever-palantir-backend-london`                  | engineering; explicit non-US            | real `fixtures/lever/palantir.json`        |
-| `theirstack-biospace-product-owner`              | data PM; 7 PM years                     | real `fixtures/theirstack/search.json`     |
-| `theirstack-hackajob-product-delivery`           | program-delivery; 7 non-PM years        | real `fixtures/theirstack/search.json`     |
-| `theirstack-jpm-product-delivery`                | product-delivery; 5 non-PM years; large | real `fixtures/theirstack/search.json`     |
-| `theirstack-traba-senior-pm`                     | senior PM; 5 years; midsize             | real `fixtures/theirstack/search.json`     |
-| `theirstack-wayfinder-pm`                        | PM; 6 years; six-person company         | real `fixtures/theirstack/search.json`     |
-| `synthetic-strong-operations-pm`                 | clear sub-senior US-remote fit          | synthetic gap fixture                      |
-| `synthetic-senior-large-five-plus`               | senior/large; 5+ PM years               | synthetic gap fixture                      |
-| `synthetic-senior-large-no-bar`                  | senior/large; no bar                    | synthetic gap fixture                      |
-| `synthetic-senior-large-two-to-four`             | senior/large; exact 2–4 range           | synthetic gap fixture                      |
-| `synthetic-senior-small-no-bar`                  | senior/small first-PM carve-out         | synthetic gap fixture                      |
-| `synthetic-pm-germany-title`                     | misleading US field; `- Germany` title  | synthetic gap fixture                      |
-| `synthetic-pm-berlin-text`                       | misleading US field; Berlin-office text | synthetic gap fixture                      |
-| `synthetic-pm-ambiguous-location`                | ambiguous location; no hard rejection   | synthetic gap fixture                      |
-
-## Runnable by
-
-Real runs require `ANTHROPIC_API_KEY`. File personas need no DB. `--operator`
-also requires the configured database and reads the same profile, directives,
-and policies as the production enrichment hook. The legacy `npm run eval:enrich`
-nine-pick human-review script remains available and unchanged.
+Each run writes `evals/enrichment/results/<timestamp>-<persona>.json`
+(gitignored): every case and repeat with its expectation, the model output,
+the gate verdict (ceilings, adjustments, routing), every grade, the judge's
+reasoning, tokens, provider calls and per-arm rollups. It records SHA-256
+values of the assembled scorer system blocks, profile, directives, filter and
+seniority policy, tracks, gate policy, persona summary and judge prompt, plus
+the source of each persona file, so prompt and configuration drift is
+attributable between result files.

@@ -13,19 +13,17 @@ import { cx } from "@/components/ui";
 export type DashboardSegment =
   | "intercepts"
   | "watchlist"
-  | "letters"
   | "settings"
   | "ops";
 
 /**
  * Nav is built per-request in a server component. The public order is
- * INTERCEPTS · WATCHLIST · LETTERS · SETTINGS · OPS.
+ * INTERCEPTS · WATCHLIST · SETTINGS · OPS.
  */
 function navItems(): { seg: DashboardSegment; label: string; href: string }[] {
   return [
     { seg: "intercepts", label: "Intercepts", href: "/intercepts" },
     { seg: "watchlist", label: "Watchlist", href: "/watchlist" },
-    { seg: "letters", label: "Letters", href: "/letters" },
     { seg: "settings", label: "Settings", href: "/settings" },
     { seg: "ops", label: "Ops", href: "/ops" },
   ];

@@ -26,10 +26,10 @@ describe("google oauth helpers", () => {
   });
 
   it("builds the auth URL with redirect back to the same origin", () => {
-    const url = new URL(buildAuthUrl({ origin: "https://peregrine-beta.vercel.app", state: "abc123" }));
+    const url = new URL(buildAuthUrl({ origin: "https://peregrine.example.com", state: "abc123" }));
     expect(url.origin).toBe("https://accounts.google.com");
     expect(url.searchParams.get("redirect_uri")).toBe(
-      "https://peregrine-beta.vercel.app/api/auth/google/callback",
+      "https://peregrine.example.com/api/auth/google/callback",
     );
     expect(url.searchParams.get("state")).toBe("abc123");
     expect(url.searchParams.get("scope")).toBe("openid email");

@@ -1,0 +1,19 @@
+{
+  "id": "strong-fit-senior-mle-forecasting",
+  "strata": [
+    "strong-fit",
+    "tech-lead-no-reports"
+  ],
+  "personas": [
+    "example",
+    "example-multi-track"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/strong-fit-senior-mle-forecasting.json",
+    "titlePattern": "^Senior Machine Learning Engineer, Demand Forecasting$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

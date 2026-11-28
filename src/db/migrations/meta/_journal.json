@@ -92,6 +92,55 @@
       "when": 1784292959710,
       "tag": "0012_flippant_madripoor",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1788996109026,
+      "tag": "0013_tranquil_peter_parker",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1788996330129,
+      "tag": "0014_yellow_mojo",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1790137228825,
+      "tag": "0015_company_website",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1790200380884,
+      "tag": "0016_comp_period",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1790320960325,
+      "tag": "0017_company_about",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1790338292086,
+      "tag": "0018_company_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795804620954,
+      "tag": "0019_drop_retired_features",
+      "breakpoints": true
     }
   ]
 }

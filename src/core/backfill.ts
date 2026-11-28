@@ -3,6 +3,7 @@ import { getDb } from "@/db/client";
 import { enrichments, jobs } from "@/db/schema";
 import { getUsageThisWeek } from "@/llm/caps";
 import { applyFilter } from "./filter";
+import { bodyRule, withBodyFlag } from "./body-rule";
 import { effectivePostedAt, HOUR_MS } from "./freshness";
 import { normalizeJob, type ClassifyFn } from "./normalize";
 import type { EnrichmentHook } from "./pipeline";
@@ -44,6 +45,8 @@ export interface RunBackfillOptions {
   now: Date;
   /** Absolute `Date.now()` deadline; backfill stops cleanly when reached. */
   deadlineMs: number;
+  /** No model call starts after this (MODEL_CALL_DEADLINE_MS); defaults to `deadlineMs`. */
+  modelDeadlineMs?: number;
   /** Headroom never strip-mined below this, per cap (§6). */
   reserve?: number;
 }
@@ -70,7 +73,7 @@ export async function runBackfill(opts: RunBackfillOptions): Promise<BackfillRes
       opts.enrich,
       reserve,
       opts.now,
-      opts.deadlineMs,
+      Math.min(opts.deadlineMs, opts.modelDeadlineMs ?? opts.deadlineMs),
       freshCutoff,
       opts.freshnessPolicy,
     );
@@ -92,7 +95,7 @@ export async function runBackfill(opts: RunBackfillOptions): Promise<BackfillRes
  * at ingest, or run cut short) OR a digest-routed job carrying a cap_exceeded
  * placeholder. Newest first. The placeholder is replaced (deleted, then the
  * hook inserts a fresh row) so there is never more than one enrichment per
- * job and the inbox/letter pages keep reading a single latest row.
+ * job and the dashboard keeps reading a single latest row.
  */
 async function backfillEnrichments(
   enrich: EnrichmentHook,
@@ -134,10 +137,20 @@ async function backfillEnrichments(
 
     if (!job) break;
 
-    const { llmCalled } = await enrich({
+    // The live path's body rule. A lazy
+    // board's bodiless row inside its hold waits for its body; any other
+    // bodiless row is judged on its title and says so (`no_body`).
+    const rule = bodyRule(job, now);
+    if (rule === "hold") {
+      await db.update(jobs).set({ filterOutcome: "awaiting_description" }).where(eq(jobs.id, job.id));
+      continue;
+    }
+
+    const { llmCalled, deferred } = await enrich({
       job,
       locationEligibility: job.locationEligibility,
-      flags: job.filterFlags,
+      flags: withBodyFlag(job.filterFlags, rule),
+      modelDeadlineMs: deadlineMs,
       // §5.5–5.6: judged on real posting age (postedAt ?? firstSeenAt). A
       // high score on an aging posting re-routes to digest, never a late
       // instant ping.
@@ -163,6 +176,10 @@ async function backfillEnrichments(
         )
     `);
 
+    // deferred ⇒ the model provider is unavailable or the run's model deadline
+    // passed. Nothing was stored, the job is still a candidate, and asking
+    // again now would only repeat the miss: stop and retry next run.
+    if (deferred) break;
     // llmCalled === false ⇒ the cap was hit mid-call (a concurrent live run
     // consumed it between our headroom read and tryConsume). The hook has
     // re-inserted a cap_exceeded placeholder; stop and retry next run.
@@ -183,10 +200,10 @@ async function backfillEnrichments(
  *
  * Scoped to filterOutcome='passed' deliberately: a title/type-rejected job's
  * outcome is fixed before location matters, so re-classifying it is wasted
- * classifier budget that funnel-relevant jobs need (observed in prod: ~100 of
- * 102 'unknown' rows were title_mismatch GTM/sales postings that can never
- * become passed). Their stale 'unknown' eligibility is harmless — they're
- * excluded by title regardless.
+ * classifier budget that funnel-relevant jobs need (most rows with an
+ * 'unknown' eligibility are title rejects that can never become passed).
+ * Their stale 'unknown' eligibility is harmless — they're excluded by title
+ * regardless.
  */
 async function backfillClassifications(
   classify: ClassifyFn,

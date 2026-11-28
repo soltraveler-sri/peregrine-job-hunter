@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Director of Machine Learning",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 240000,
+    "compMax": 290000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Saltmeadow builds policy-administration and claims software for mid-size insurers. We are about 600 people.</p><h3>The role</h3><p>Lead the machine-learning function: three engineering managers and 22 ML engineers and data scientists across claims triage, underwriting and fraud. You will own the ML strategy, the roadmap and the budget, and report to the CTO.</p><ul><li>8+ years in ML, including 3+ years managing managers.</li><li>A record of shipping ML products in insurance or financial services.</li></ul><p>Remote in the US. Salary $240,000 to $290,000.</p>"
+  },
+  "company": {
+    "name": "Saltmeadow Insurance Technology",
+    "tier": "B",
+    "industryTags": [
+      "insurtech"
+    ],
+    "stage": null,
+    "notes": "About 600 employees."
+  }
+}

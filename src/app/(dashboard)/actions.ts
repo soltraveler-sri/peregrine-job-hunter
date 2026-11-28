@@ -7,7 +7,6 @@ import { getDb } from "@/db/client";
 import {
   feedSources,
   TRACK_STATUSES,
-  letterDrafts,
 } from "@/db/schema";
 import { requireDashboardAuth } from "@/lib/dashboard-auth";
 import {
@@ -19,12 +18,16 @@ import {
 import {
   clearImportReport,
   setScoringDirectives,
+  applyGatePolicyOverrides,
+  applyTracks,
   setSlackAlertChannel,
-  setSlackCoverLetterEnabled,
   setSteeringAutonomy,
   steeringAutonomySchema,
   setImportReport,
 } from "@/core/settings";
+import { ConfigFileError } from "@/core/config-file";
+import { parseGatePolicyFile } from "@/core/scoring-gates";
+import { parseTracksFile } from "@/core/tracks";
 import { ingestWatchlistCsv } from "@/core/watchlist";
 import { assertProfileReady, ProfileNotReadyError } from "@/llm/profile";
 import { setJobStatusMutation } from "@/core/mutations/jobs";
@@ -38,6 +41,9 @@ import {
 } from "@/core/mutations/watchlist";
 import { triggerPollMutation } from "@/core/mutations/poll";
 import { FeedSettingsInputError, mergeEditableFeedQuery } from "@/core/feed-settings";
+import { managedFeedQuery } from "@/core/targeting";
+import { getFilterPolicy } from "@/core/settings";
+import type { FeedQuery } from "@/adapters/types";
 import {
   setCapsMutation,
   setFilterPolicyMutation,
@@ -49,7 +55,7 @@ import {
 } from "@/core/mutations/settings";
 
 /**
- * Dashboard mutations (DESIGN.md §10). Every action re-verifies the session
+ * Dashboard mutations (docs/history/DESIGN.md §10). Every action re-verifies the session
  * (defense-in-depth behind the proxy + layout gates) and reports its result
  * through redirect query params — no client JS required.
  */
@@ -293,8 +299,9 @@ export async function dismissDiscovered(formData: FormData) {
 }
 
 // ---------------------------------------------------------------------------
-// Feed source controls (DESIGN-V2 §7): the operator's day-to-day feed knobs —
-// enable/disable, interval, and query titles. Not a JSON editor.
+// Feed source controls (DESIGN-V2 §7): the day-to-day feed knobs — enable/
+// disable, interval, targeting (managed from the filter policy, or hand-
+// edited) and spend. Not a JSON editor.
 // ---------------------------------------------------------------------------
 
 export async function updateFeedSource(formData: FormData) {
@@ -315,21 +322,24 @@ export async function updateFeedSource(formData: FormData) {
   try {
     // TheirStack-only fields are absent for other feeds and therefore remain
     // untouched. Fields that are present may also be intentionally cleared.
+    const optional = (name: string) =>
+      formData.get(name) !== null ? { [name]: String(formData.get(name)) } : {};
     nextQuery = mergeEditableFeedQuery(src.query as unknown as Record<string, unknown>, {
       titles: titlesRaw,
-      ...(formData.get("titleExclude") !== null
-        ? { titleExclude: String(formData.get("titleExclude")) }
-        : {}),
-      ...(formData.get("industryIds") !== null
-        ? { industryIds: String(formData.get("industryIds")) }
-        : {}),
-      ...(formData.get("creditBudget") !== null
-        ? { creditBudget: String(formData.get("creditBudget")) }
-        : {}),
-      ...(formData.get("onsiteBackfill") !== null
-        ? { onsiteBackfill: String(formData.get("onsiteBackfill")) }
-        : {}),
+      ...optional("titlePatterns"),
+      ...optional("titleExclude"),
+      ...optional("titleExcludePatterns"),
+      ...optional("industryIds"),
+      ...optional("creditBudget"),
+      ...optional("onsiteBackfill"),
+      ...optional("pages"),
+      ...optional("managed"),
     });
+    // Handed (back) to the policy: regenerate its targeting now.
+    if (nextQuery.managed === true) {
+      const regenerated = managedFeedQuery(src.kind, await getFilterPolicy(), nextQuery as unknown as FeedQuery);
+      if (regenerated) nextQuery = regenerated as unknown as Record<string, unknown>;
+    }
   } catch (error) {
     const message =
       error instanceof FeedSettingsInputError ? error.message : "feed settings are invalid";
@@ -395,18 +405,11 @@ export async function saveCaps(formData: FormData) {
   redirect("/settings?saved=caps");
 }
 
-/**
- * Slack cover-letter settings (V5 §5.6): the default-OFF toggle plus the alert
- * channel id used for threaded posts. The toggle is disabled in the UI until
- * the Slack app env is present; this action still guards defensively.
- */
-export async function saveSlackCoverLetter(formData: FormData) {
+/** Save the channel used by the configured Slack bot for alert posts. */
+export async function saveSlackAlertChannel(formData: FormData) {
   await requireDashboardAuth();
-  const enabled = formData.get("slackCoverLetterEnabled") === "true";
   const channel = String(formData.get("slackAlertChannel") ?? "").trim();
   await setSlackAlertChannel(channel || null);
-  // Threading needs a channel — never enable the feature without one.
-  await setSlackCoverLetterEnabled(enabled && Boolean(channel));
   revalidatePath("/settings");
   redirect("/settings?saved=slack");
 }
@@ -431,8 +434,6 @@ export async function saveFreshness(formData: FormData) {
 export async function saveSeniorityPolicy(formData: FormData) {
   await requireDashboardAuth();
   const parsed = seniorityPolicySchema.safeParse({
-    escalateAccessibleRoles: formData.get("escalateAccessibleRoles") === "true",
-    accessiblePmMaxYears: Number(formData.get("accessiblePmMaxYears")),
     smallCompanyCarveOut: formData.get("smallCompanyCarveOut") === "true",
     smallCompanyMaxEmployees: Number(formData.get("smallCompanyMaxEmployees")),
   });
@@ -516,26 +517,43 @@ export async function saveScoringDirectives(formData: FormData) {
   redirect("/settings?saved=scoring+directives");
 }
 
-// ---------------------------------------------------------------------------
-// Letter drafts
-// ---------------------------------------------------------------------------
+/** A config-file validation failure as one short query-string message. */
+function configErrorMessage(error: unknown): string {
+  if (error instanceof ConfigFileError) return error.issues.slice(0, 4).join(" · ");
+  return error instanceof Error ? error.message : String(error);
+}
 
-export async function saveDraft(formData: FormData) {
+/**
+ * Tracks: the whole list, validated like `tracks.json` (the same parser), so
+ * the dashboard and the file can never disagree about what is valid.
+ */
+export async function saveTracks(formData: FormData) {
   await requireDashboardAuth();
-  const jobId = String(formData.get("jobId") ?? "");
-  const content = String(formData.get("content") ?? "");
-  if (!jobId) throw new Error("missing job id");
-  const db = getDb();
-  const updated = await db
-    .update(letterDrafts)
-    .set({ content, updatedAt: new Date() })
-    .where(eq(letterDrafts.jobId, jobId))
-    .returning({ id: letterDrafts.id });
-  if (updated.length === 0) {
-    redirect(`/jobs/${encodeURIComponent(jobId)}/letter?error=draft+not+found`);
+  const raw = String(formData.get("tracks") ?? "");
+  let message: string | null = null;
+  try {
+    await applyTracks(parseTracksFile(raw));
+  } catch (error) {
+    message = configErrorMessage(error);
   }
-  revalidatePath(`/jobs/${jobId}/letter`);
-  redirect(`/jobs/${jobId}/letter?saved=1`);
+  if (message) redirect(`/settings?tracksError=${encodeURIComponent(message.slice(0, 600))}`);
+  revalidatePath("/settings");
+  redirect("/settings?saved=tracks");
+}
+
+/** Gate-policy overrides, validated like `gate-policy.json`. `{}` restores the defaults. */
+export async function saveGatePolicy(formData: FormData) {
+  await requireDashboardAuth();
+  const raw = String(formData.get("overrides") ?? "");
+  let message: string | null = null;
+  try {
+    await applyGatePolicyOverrides(parseGatePolicyFile(raw.trim() ? raw : "{}"));
+  } catch (error) {
+    message = configErrorMessage(error);
+  }
+  if (message) redirect(`/settings?gatePolicyError=${encodeURIComponent(message.slice(0, 600))}`);
+  revalidatePath("/settings");
+  redirect("/settings?saved=gate+policy");
 }
 
 export async function saveProfile(formData: FormData) {

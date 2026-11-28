@@ -2,7 +2,7 @@ import { config } from "dotenv";
 config({ path: [".env.local", ".env"] });
 
 /**
- * Replay (DESIGN.md §15): re-run adapter normalization + core rules +
+ * Replay (docs/history/DESIGN.md §15): re-run adapter normalization + core rules +
  * rules filter over stored raw payloads — no refetching. Reports what would
  * change. Use after editing the filter policy or normalization rules.
  *

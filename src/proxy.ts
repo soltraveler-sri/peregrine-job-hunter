@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Cookie gate for the dashboard surfaces (DESIGN.md §10). The session token
+ * Cookie gate for the dashboard surfaces (docs/history/DESIGN.md §10). The session token
  * is verified for real in src/lib/dashboard-auth.ts (and re-checked in the
  * dashboard layout — this edge check is the fast path that preserves deep
  * links via ?next=). /api/* keeps its own CRON_SECRET auth.
@@ -23,7 +23,6 @@ export const config = {
   matcher: [
     "/intercepts/:path*",
     "/watchlist/:path*",
-    "/letters/:path*",
     "/settings/:path*",
     "/ops/:path*",
     "/jobs/:path*",

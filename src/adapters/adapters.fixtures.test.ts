@@ -11,7 +11,7 @@ import { workdayAdapter } from "./workday";
 import type { BoardAdapter } from "./types";
 
 /**
- * Fixture tests (DESIGN.md §15): every posting in every committed capture
+ * Fixture tests (docs/history/DESIGN.md §15): every posting in every committed capture
  * must normalize into a Zod-valid CanonicalJobPosting draft with no
  * exceptions. Offline — no network.
  */

@@ -1,0 +1,19 @@
+{
+  "id": "off-target-telehealth-nurse",
+  "strata": [
+    "off-target",
+    "control"
+  ],
+  "personas": [
+    "example",
+    "example-multi-track"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/off-target-telehealth-nurse.json",
+    "titlePattern": "^Telehealth Registered Nurse \\(Remote\\)$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

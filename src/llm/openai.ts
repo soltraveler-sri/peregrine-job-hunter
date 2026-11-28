@@ -48,12 +48,23 @@ export interface OpenAiStructuredRequest<T> {
   schema: z.ZodType<T>;
   schemaName: string;
   maxOutputTokens: number;
+  /**
+   * Stable key improving OpenAI prompt-cache routing across requests that share
+   * a long static prefix (the joined system blocks). Caching itself is
+   * automatic for prompts ≥1024 tokens with static-content-first ordering
+   * (which these calls use); the key just pins consistent cache routing.
+   */
+  promptCacheKey?: string;
 }
 
 export interface OpenAiCallResult<T> {
   output: T | null;
   tokensIn: number;
   tokensOut: number;
+  /** Prompt tokens served from cache (already included in tokensIn). */
+  cachedTokens: number;
+  /** Subset of tokensIn written to cache; undefined when the provider omits it. */
+  cacheWriteTokens?: number;
   truncated: boolean;
 }
 
@@ -67,6 +78,7 @@ export async function openAiStructuredCall<T>(
     model: request.model,
     max_completion_tokens: request.maxOutputTokens,
     ...(effort ? { reasoning_effort: effort } : {}),
+    ...(request.promptCacheKey ? { prompt_cache_key: request.promptCacheKey } : {}),
     messages: [
       { role: "system" as const, content: request.system.join("\n\n") },
       ...request.messages,
@@ -84,6 +96,8 @@ export async function openAiStructuredCall<T>(
     output: truncated ? null : ((choice?.message.parsed as T | null) ?? null),
     tokensIn: response.usage?.prompt_tokens ?? 0,
     tokensOut: response.usage?.completion_tokens ?? 0,
+    cachedTokens: response.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+    cacheWriteTokens: response.usage?.prompt_tokens_details?.cache_write_tokens,
     truncated,
   };
 }
@@ -122,6 +136,7 @@ export async function openAiTextCall(
     output: choice?.message.content ?? null,
     tokensIn: response.usage?.prompt_tokens ?? 0,
     tokensOut: response.usage?.completion_tokens ?? 0,
+    cachedTokens: response.usage?.prompt_tokens_details?.cached_tokens ?? 0,
     truncated,
   };
 }

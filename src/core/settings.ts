@@ -23,9 +23,23 @@ import {
   type SeniorityPolicy,
 } from "./types";
 import { DEFAULT_POLL_SCHEDULE, pollScheduleSchema, type PollSchedule } from "./poll-schedule";
+import {
+  DEFAULT_GATE_POLICY,
+  gatePolicyOverridesSchema,
+  mergeGatePolicy,
+  type GatePolicy,
+  type GatePolicyOverrides,
+} from "./scoring-gates";
+import { DEFAULT_TRACKS, tracksSchema, type Tracks } from "./tracks";
+import {
+  companyBlocklistSchema,
+  DEFAULT_COMPANY_BLOCKLIST,
+  DEFAULT_DEDUPE_WINDOW_DAYS,
+  type CompanyBlocklist,
+} from "./identity";
 
 /**
- * Settings access (DESIGN.md §4.3 settings table). Every value is validated
+ * Settings access (docs/history/DESIGN.md §4.3 settings table). Every value is validated
  * through its Zod schema on both read and write — a corrupted row fails
  * loudly here instead of silently misconfiguring the pipeline.
  */
@@ -43,19 +57,52 @@ export const SETTING_KEYS = {
   lastDigestRunAt: "lastDigestRunAt",
   /** Last bulk CSV import report — written at import start ("running") and completion, shown on /watchlist until dismissed. */
   lastImportReport: "lastImportReport",
-  /** Polling schedule: business-hours window + weekend toggle (DESIGN.md §8). */
+  /** Polling schedule: business-hours window + weekend toggle (docs/history/DESIGN.md §8). */
   pollSchedule: "pollSchedule",
-  /** The operator's lower-only steering autonomy preference (STEERABLE_INTEGRATION.md §5). */
+  /** The user's lower-only steering autonomy preference (docs/history/STEERABLE_INTEGRATION.md §5). */
   steeringAutonomy: "steeringAutonomy",
   /** TTL-bounded operator approvals for a single cookie-session steering surface. */
   steeringGrants: "steeringGrants",
-  /** Letter Workspace custom instructions (do's/don'ts) for the chat author (V5 §3.5). */
-  letterInstructions: "letter_instructions",
-  /** Phase-2 Slack cover-letter toggle (created now per V5 §3.5; unused in Phase 1). */
-  slackCoverLetterEnabled: "slack_cover_letter_enabled",
-  /** Phase-2 Slack alert channel id for threaded posts (V5 §3.5). */
+  /** Slack alert channel id for bot posts. */
   slackAlertChannel: "slack_alert_channel",
+  /** Re-read a posting before an instant alert and route on the lower verdict. Default on. */
+  doubleReadBeforeInstant: "doubleReadBeforeInstant",
+  /**
+   * Overrides of the default gate policy (core/scoring-gates.ts): only the
+   * fields the user changed. Absent means the shipped defaults.
+   */
+  gatePolicy: "gatePolicy",
+  /** The user's tracks (core/tracks.ts). Seeded with the single default track. */
+  tracks: "tracks",
+  /** Employers dropped before enrichment: marketplaces, agencies, staffing firms. */
+  companyBlocklist: "companyBlocklist",
+  /** Requisition-level dedupe window in days. */
+  dedupeWindowDays: "dedupeWindowDays",
+  /**
+   * Paid feed credits consumed, per month and per feed source (2026-09-22).
+   * Credits were enforced per call but never recorded, so no budget decision
+   * could rest on what a source actually spends.
+   */
+  feedCreditLedger: "feedCreditLedger",
 } as const;
+
+export const feedCreditLedgerSchema = z.record(
+  z.string(), // "YYYY-MM"
+  z.record(z.string(), z.number().int().nonnegative()), // feed source id -> credits
+);
+
+/** Add credits spent by one feed source this month. Poll runs never overlap. */
+export async function recordFeedCredits(sourceId: string, credits: number, at: Date): Promise<void> {
+  if (credits <= 0) return;
+  const month = at.toISOString().slice(0, 7);
+  const ledger = (await readSetting(SETTING_KEYS.feedCreditLedger, feedCreditLedgerSchema)) ?? {};
+  const monthRow = { ...(ledger[month] ?? {}) };
+  monthRow[sourceId] = (monthRow[sourceId] ?? 0) + credits;
+  await writeSetting(SETTING_KEYS.feedCreditLedger, feedCreditLedgerSchema, {
+    ...ledger,
+    [month]: monthRow,
+  });
+}
 
 export const DEFAULT_TIMEZONE = "America/New_York";
 
@@ -90,65 +137,13 @@ export async function getTimezone(): Promise<string> {
   return tz ?? DEFAULT_TIMEZONE;
 }
 
-
-/**
- * Letter Workspace custom instructions (V5 §3.5) — the user's do's/don'ts for
- * the generative chat author. Bounded so it can never blow the system
- * prompt budget.
- */
-export const LETTER_INSTRUCTIONS_MAX_CHARS = 8000;
-
-export const letterInstructionsSchema = z.object({
-  markdown: z.string().max(LETTER_INSTRUCTIONS_MAX_CHARS),
-  updatedAt: z.string(),
-});
-
-export type LetterInstructions = z.infer<typeof letterInstructionsSchema>;
-
-export async function getLetterInstructions(): Promise<LetterInstructions> {
-  return (
-    (await readSetting(SETTING_KEYS.letterInstructions, letterInstructionsSchema)) ?? {
-      markdown: "",
-      updatedAt: "",
-    }
-  );
-}
-
-export async function setLetterInstructions(markdown: string): Promise<void> {
-  await writeSetting(SETTING_KEYS.letterInstructions, letterInstructionsSchema, {
-    markdown: markdown.slice(0, LETTER_INSTRUCTIONS_MAX_CHARS),
-    updatedAt: new Date().toISOString(),
-  });
-}
-
-/**
- * Phase-2 Slack cover-letter toggle (V5 §3.5, §5.6). DB-backed, default OFF.
- * Gates BOTH the extra "Cover letter" button on instant alerts and the
- * interactive Slack handlers. The owner's instance keeps this off; nothing in
- * the alert path changes while it is off (invariant, §8 / closure #8).
- */
-const slackCoverLetterEnabledSchema = z.boolean();
-
-export async function getSlackCoverLetterEnabled(): Promise<boolean> {
-  return (
-    (await readSetting(SETTING_KEYS.slackCoverLetterEnabled, slackCoverLetterEnabledSchema)) ??
-    false
-  );
-}
-
-export async function setSlackCoverLetterEnabled(enabled: boolean): Promise<void> {
-  await writeSetting(
-    SETTING_KEYS.slackCoverLetterEnabled,
-    slackCoverLetterEnabledSchema,
-    enabled,
-  );
+export async function getDoubleReadBeforeInstant(): Promise<boolean> {
+  return (await readSetting(SETTING_KEYS.doubleReadBeforeInstant, z.boolean())) ?? true;
 }
 
 /**
  * The channel id instant alerts post into via chat.postMessage when the Slack
- * app is configured (V5 §3.5, §5.4). Required for threading — without it the
- * bot path cannot attach a "Cover letter" thread and the send falls back to the
- * webhook. Null when unset.
+ * app is configured. Null when unset.
  */
 const slackAlertChannelSchema = z.string().min(1);
 
@@ -169,7 +164,7 @@ export async function setSlackAlertChannel(channel: string | null): Promise<void
  * Persisted bulk-import report. Written BEFORE ingestion starts (status
  * "running") and replaced on completion — so an import killed mid-run by a
  * function timeout is still visible on the watchlist as interrupted instead
- * of silently losing rows. Cleared by the operator's dismiss button.
+ * of silently losing rows. Cleared by the user's dismiss button.
  */
 export const importReportSchema = z.object({
   status: z.enum(["running", "complete"]),
@@ -270,6 +265,54 @@ export async function deleteSetting(key: string): Promise<void> {
   await db.delete(settings).where(eq(settings.key, key));
 }
 
+/**
+ * The stored gate-policy overrides (`gate-policy.json`, or the dashboard
+ * editor). Empty when unset.
+ */
+export async function getGatePolicyOverrides(): Promise<GatePolicyOverrides> {
+  return (await readSetting(SETTING_KEYS.gatePolicy, gatePolicyOverridesSchema)) ?? {};
+}
+
+/** The effective global gate policy: the shipped defaults with the stored overrides applied. */
+export async function getGatePolicy(): Promise<GatePolicy> {
+  return mergeGatePolicy(DEFAULT_GATE_POLICY, await getGatePolicyOverrides());
+}
+
+/** Replace the stored gate-policy overrides. Idempotent; `{}` restores the defaults. */
+export async function applyGatePolicyOverrides(value: GatePolicyOverrides): Promise<void> {
+  await writeSetting(SETTING_KEYS.gatePolicy, gatePolicyOverridesSchema, value);
+}
+
+/** The user's tracks, or the single default track when none are stored. */
+export async function getTracks(): Promise<Tracks> {
+  return (await readSetting(SETTING_KEYS.tracks, tracksSchema)) ?? DEFAULT_TRACKS;
+}
+
+/** Replace the stored tracks (validated whole). Idempotent. */
+export async function applyTracks(value: z.input<typeof tracksSchema>): Promise<void> {
+  await writeSetting(SETTING_KEYS.tracks, tracksSchema, value);
+}
+
+/** Employers dropped before any model call. Defaults when unset. */
+export async function getCompanyBlocklist(): Promise<CompanyBlocklist> {
+  return (
+    (await readSetting(SETTING_KEYS.companyBlocklist, companyBlocklistSchema)) ??
+    DEFAULT_COMPANY_BLOCKLIST
+  );
+}
+
+export async function setCompanyBlocklist(blocklist: CompanyBlocklist): Promise<void> {
+  await writeSetting(SETTING_KEYS.companyBlocklist, companyBlocklistSchema, blocklist);
+}
+
+/** How far back a requisition key is considered the same opening. */
+export async function getDedupeWindowDays(): Promise<number> {
+  return (
+    (await readSetting(SETTING_KEYS.dedupeWindowDays, z.number().int().min(1).max(90))) ??
+    DEFAULT_DEDUPE_WINDOW_DAYS
+  );
+}
+
 export async function getFilterPolicy(): Promise<FilterPolicy> {
   const policy = await readSetting(SETTING_KEYS.filterPolicy, filterPolicySchema);
   if (!policy) {
@@ -341,10 +384,10 @@ export async function getLlmModels(): Promise<LlmModels> {
 }
 
 /**
- * Operator profile (DESIGN.md §8 + PR-4 amendment): DB-backed so the
- * dashboard (PR-6) can edit it without code changes. The repo file
- * /operator/operator-profile.md is the seed/template only — runtime never
- * reads the filesystem.
+ * Candidate profile: DB-backed so the dashboard can edit it. The file
+ * operator/local/operator-profile.md (or the fictional example under
+ * operator/examples/) is only pushed into it; runtime never reads the
+ * filesystem.
  */
 export async function getOperatorProfile(): Promise<OperatorProfile | null> {
   return readSetting(SETTING_KEYS.operatorProfile, operatorProfileSchema);
@@ -393,6 +436,7 @@ export async function seedDefaultSettings(): Promise<{ seeded: string[] }> {
     },
     { key: SETTING_KEYS.timezone, value: DEFAULT_TIMEZONE },
     { key: SETTING_KEYS.pollSchedule, value: pollScheduleSchema.parse(DEFAULT_POLL_SCHEDULE) },
+    { key: SETTING_KEYS.tracks, value: tracksSchema.parse(DEFAULT_TRACKS) },
   ];
 
   for (const { key, value } of defaults) {

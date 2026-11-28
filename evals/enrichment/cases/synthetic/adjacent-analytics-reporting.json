@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Senior Data Scientist, Decision Analytics",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "full_time",
+    "compMin": 145000,
+    "compMax": 165000,
+    "compCurrency": "USD",
+    "compPeriod": "year",
+    "descriptionHtml": "<p>Vellumcrest runs 40 outpatient clinics and employs about 800 people. Our decision-analytics team supports clinic operations leadership.</p><h3>What the job is</h3><p>In practice this role is almost entirely reporting: you will build and maintain the Tableau dashboards for all 40 clinics, produce the weekly and monthly KPI packs for leadership, and work the ad-hoc SQL request queue from operations managers.</p><ul><li>Maintain about 30 Tableau dashboards and their refresh schedules.</li><li>Produce recurring weekly and monthly KPI reports.</li><li>Run data-quality checks on the EHR extracts.</li></ul><p>This role does not build predictive models or run experiments; forecasting is handled by an outside vendor.</p><p>Remote within the US. Salary $145,000 to $165,000.</p>"
+  },
+  "company": {
+    "name": "Vellumcrest Health Services",
+    "tier": "B",
+    "industryTags": [
+      "health-operations"
+    ],
+    "stage": null,
+    "notes": "Regional operator of outpatient clinics; about 800 employees."
+  }
+}

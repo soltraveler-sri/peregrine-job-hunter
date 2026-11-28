@@ -1,0 +1,50 @@
+{
+  "$comment": "FICTIONAL EXAMPLE — replace before use. Three tracks for the example candidate. The scorer picks one per posting (or 'none'). priority orders the digest and breaks ties; scoreDelta nudges every posting on the track before ceilings; routing replaces the global thresholds; dealbreakers apply only on that track; policy overrides parts of gate-policy.json for that track (null removes a ceiling).",
+  "tracks": [
+    {
+      "id": "applied-ml",
+      "name": "Applied ML",
+      "description": "Senior or Staff ML engineering and applied-scientist roles that build, ship and run models in a product: ranking, forecasting, classification, LLM features.",
+      "wants": "Production ownership of models, an evaluation and monitoring culture, shared and bounded on-call, a named outcome the models move.",
+      "avoid": "Research-only teams, roles that are mostly MLOps platform maintenance with no modelling.",
+      "priority": 1
+    },
+    {
+      "id": "analytics-ds",
+      "name": "Analytics data science",
+      "description": "Senior data-scientist roles centred on experimentation, causal inference, forecasting or decision science, where the output is analysis that changes product or business decisions.",
+      "wants": "Experimentation platforms, a product partner who acts on the analysis, statistical depth.",
+      "avoid": "Dashboard maintenance and ad-hoc reporting queues.",
+      "priority": 2,
+      "scoreDelta": -1,
+      "dealbreakers": [
+        {
+          "id": "reporting-only",
+          "description": "The role is primarily building and maintaining dashboards or recurring reports, with no modelling or experimentation.",
+          "effect": "cap",
+          "cap": 4
+        }
+      ]
+    },
+    {
+      "id": "contract",
+      "name": "Contract",
+      "description": "Fixed-term or freelance ML or analytics engagements of roughly three to twelve months, US-remote, with one client team.",
+      "wants": "A defined deliverable, a stated hourly or daily rate, one client team, remote.",
+      "avoid": "Open-ended staff augmentation with no defined scope.",
+      "priority": 3,
+      "routing": { "instantMin": 9, "digestMin": 6 },
+      "dealbreakers": [
+        {
+          "id": "bench-requisition",
+          "description": "A staffing firm's evergreen or bench requisition with no specific client engagement behind it.",
+          "effect": "fail"
+        }
+      ],
+      "policy": {
+        "findingCaps": { "contractOrTemp": null },
+        "orgTypeCaps": { "staffing_single_client": null }
+      }
+    }
+  ]
+}

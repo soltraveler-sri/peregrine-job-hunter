@@ -1,7 +1,7 @@
 import packageJson from "../../package.json";
 
 /**
- * Shared fetch helpers for adapters (DESIGN.md §2.7 politeness):
+ * Shared fetch helpers for adapters (docs/history/DESIGN.md §2.7 politeness):
  * descriptive User-Agent, 10s timeout, no retries (retry policy belongs to
  * the orchestrator, PR-3).
  */

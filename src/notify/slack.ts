@@ -2,12 +2,12 @@ import { eq, and, isNull } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { companies, enrichments, jobs, notifications, type JobRecord } from "@/db/schema";
 import { getEnv } from "@/env";
-import { getSlackAlertChannel, getSlackCoverLetterEnabled } from "@/core/settings";
+import { getSlackAlertChannel } from "@/core/settings";
 import { buildInstantAlertBlocks, type SlackMessage } from "./blocks";
-import { liveSlackPoster, type PostMessageResult, type SlackPoster } from "./slack-client";
+import { liveSlackPoster, type SlackPoster } from "./slack-client";
 
 /**
- * Slack sending (DESIGN.md §9). The (jobId, type) unique constraint on
+ * Slack sending (docs/history/DESIGN.md §9). The (jobId, type) unique constraint on
  * notifications is the structural duplicate-send guarantee: the row is
  * claimed FIRST (insert-or-skip), the webhook fires after — overlapping
  * runs and retries can never double-send. Webhook failures are recorded on
@@ -36,42 +36,29 @@ export interface SlackTransport {
   channel: string | null;
 }
 
-export interface InstantSendPlan extends SlackTransport {
-  /** Render the interactive "Cover letter" button on the alert. */
-  coverLetterButton: boolean;
-}
+export type InstantSendPlan = SlackTransport;
 
 /**
- * Pure send-path decision for the freshness-critical instant alert (closure #3).
- * The bot (chat.postMessage) path requires BOTH a bot token AND a configured
- * alert channel — threading has nowhere to attach without the channel — else the
- * webhook path is used byte-identically. The interactive "Cover letter" button
- * appears ONLY on the bot path AND only when the toggle is on, so with the toggle
- * off, or no bot token, the alert is exactly as it was. This function has no I/O
- * so the off-invariant (§8) is unit-tested directly.
+ * Pure send-path decision for the freshness-critical instant alert. The bot
+ * (chat.postMessage) path requires BOTH a bot token AND a configured alert
+ * channel (the bot has nowhere to post without one), else the webhook path is
+ * used. This function has no I/O.
  */
 export function planInstantSend(input: {
   botToken: boolean;
   alertChannel: string | null;
   webhook: boolean;
-  coverLetterEnabled: boolean;
 }): InstantSendPlan {
   if (input.botToken && input.alertChannel) {
-    return {
-      mode: "postMessage",
-      channel: input.alertChannel,
-      coverLetterButton: input.coverLetterEnabled,
-    };
+    return { mode: "postMessage", channel: input.alertChannel };
   }
-  if (input.webhook) return { mode: "webhook", channel: null, coverLetterButton: false };
-  return { mode: "none", channel: null, coverLetterButton: false };
+  if (input.webhook) return { mode: "webhook", channel: null };
+  return { mode: "none", channel: null };
 }
 
 /**
  * Resolve the transport for non-instant sends (digest, heartbeat): prefer the
- * bot path when configured (bot token + alert channel), else the webhook. These
- * carry no interactive button and capture no ts, but should ride the bot path
- * when it is the only thing configured.
+ * bot path when configured (bot token + alert channel), else the webhook.
  */
 export async function resolveSlackTransport(): Promise<SlackTransport> {
   const env = getEnv();
@@ -84,22 +71,18 @@ export async function resolveSlackTransport(): Promise<SlackTransport> {
 }
 
 /**
- * Send a prepared message over a resolved transport. The webhook branch is the
- * unchanged `postToWebhook`; the postMessage branch goes through the injectable
- * poster (defaults to the live bot client). Returns ts/channel on the bot path.
+ * Send a prepared message over a resolved transport. The webhook branch is
+ * `postToWebhook`; the postMessage branch goes through the injectable poster
+ * (defaults to the live bot client).
  */
 export async function sendViaTransport(
   message: SlackMessage,
   transport: SlackTransport,
-  options: { threadTs?: string; poster?: SlackPoster } = {},
-): Promise<{ ok: boolean; status: number; error?: string; ts?: string; channel?: string }> {
+  options: { poster?: SlackPoster } = {},
+): Promise<{ ok: boolean; status: number; error?: string }> {
   if (transport.mode === "postMessage" && transport.channel) {
     const poster = options.poster ?? liveSlackPoster();
-    return poster.postMessage({
-      channel: transport.channel,
-      message,
-      threadTs: options.threadTs,
-    });
+    return poster.postMessage({ channel: transport.channel, message });
   }
   if (transport.mode === "webhook") {
     return postToWebhook(message);
@@ -139,10 +122,8 @@ export type InstantSendOutcome = "sent" | "deduped" | "failed" | "not_configured
  * Send the instant alert for a job. Idempotent: the notifications row is
  * the gate — an existing sent row short-circuits; an existing unsent row
  * (prior failure) is retried. The claim-first / send-after ordering and the
- * (jobId, type) unique constraint are the single-send guarantee and are
- * UNCHANGED by the Phase-2 bot path (closure #3): the transport is chosen only
- * after the row is claimed, and a bot-sent alert additionally records its
- * message ts/channel so a "Cover letter" thread can attach.
+ * (jobId, type) unique constraint are the single-send guarantee on either
+ * transport: the transport is chosen only after the row is claimed.
  */
 export async function sendInstantAlert(
   job: JobRecord,
@@ -172,15 +153,11 @@ export async function sendInstantAlert(
   }
 
   const env = getEnv();
-  const [alertChannel, coverLetterEnabled] = await Promise.all([
-    getSlackAlertChannel(),
-    getSlackCoverLetterEnabled(),
-  ]);
+  const alertChannel = await getSlackAlertChannel();
   const plan = planInstantSend({
     botToken: Boolean(env.SLACK_BOT_TOKEN),
     alertChannel,
     webhook: Boolean(env.SLACK_WEBHOOK_URL),
-    coverLetterEnabled,
   });
   if (plan.mode === "none") return "not_configured";
 
@@ -200,13 +177,16 @@ export async function sendInstantAlert(
       job: {
         id: job.id,
         title: job.title,
-        applyUrl: job.applyUrl,
+        // A `live_on_board` aggregator copy links to the employer
+        // board's own posting, the requisition that vouched for it.
+        applyUrl: (enrichment?.verdict as { boardApplyUrl?: string } | null | undefined)?.boardApplyUrl ?? job.applyUrl,
         source: job.source,
         workplaceType: job.workplaceType,
         locationEligibility: job.locationEligibility,
         compMin: job.compMin,
         compMax: job.compMax,
         compCurrency: job.compCurrency,
+        compPeriod: job.compPeriod,
         postedAt: job.postedAt,
         firstSeenAt: job.firstSeenAt,
       },
@@ -217,29 +197,14 @@ export async function sendInstantAlert(
         flags: enrichment?.flags ?? {},
       },
     },
-    { dashboardBaseUrl: dashboardBaseUrl(), coverLetterButton: plan.coverLetterButton },
+    { dashboardBaseUrl: dashboardBaseUrl() },
   );
 
-  const result: PostMessageResult | { ok: boolean; status: number; error?: string } =
-    plan.mode === "postMessage"
-      ? await (options.poster ?? liveSlackPoster()).postMessage({
-          channel: plan.channel!,
-          message,
-        })
-      : await postToWebhook(message);
+  const result = await sendViaTransport(message, plan, { poster: options.poster });
   if (result.ok) {
-    const ts = "ts" in result ? result.ts : undefined;
-    const channel = "channel" in result ? result.channel : undefined;
     await db
       .update(notifications)
-      .set({
-        sentAt: new Date(),
-        payload: { message },
-        // Capture the thread anchor ONLY on the bot path (webhook has no ts).
-        ...(plan.mode === "postMessage"
-          ? { slackChannelId: channel ?? plan.channel, slackMessageTs: ts ?? null }
-          : {}),
-      })
+      .set({ sentAt: new Date(), payload: { message } })
       .where(eq(notifications.id, rowId));
     await db
       .update(jobs)

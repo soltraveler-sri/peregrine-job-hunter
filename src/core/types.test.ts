@@ -5,11 +5,14 @@ import {
   DEFAULT_FILTER_POLICY,
   DEFAULT_LLM_CAPS,
   DEFAULT_SENIORITY_POLICY,
+  buildEnrichmentOutputSchema,
   enrichmentOutputSchema,
   filterPolicySchema,
   llmCapsSchema,
   seniorityPolicySchema,
 } from "./types";
+import { PASSING_GATES } from "./scoring-gates";
+import { tracksSchema } from "./tracks";
 
 const validPosting = {
   fingerprint: "a".repeat(64),
@@ -90,49 +93,56 @@ describe("filterPolicySchema (§7)", () => {
     expect(() => filterPolicySchema.parse(bad)).toThrow();
   });
 
-  it("pins the shipped title vocabularies", () => {
-    expect(DEFAULT_FILTER_POLICY.title.corePatterns).toEqual(["product\\s+manager"]);
-    expect(DEFAULT_FILTER_POLICY.title.softExclude).toEqual([
-      "senior",
-      "sr.",
-      "lead",
-      "principal",
-      "staff",
-      "group product",
-      "head of",
-      "director",
-      "vp",
-      "vice president",
-      "chief",
-    ]);
-  });
-
-  it("pins the illustrative state eligibility vocabulary", () => {
-    expect(DEFAULT_FILTER_POLICY.location.hybridOrOnsiteStates).toEqual({
-      CA: "eligible",
-      NY: "soft",
-      MA: "exceptional_only",
+  it("ships a neutral default: no titles, remote US, 7/4 routing", () => {
+    const title = DEFAULT_FILTER_POLICY.title;
+    expect(title.include).toEqual([]);
+    expect(title.corePatterns).toEqual([]);
+    expect(title.softExclude).toEqual([]);
+    expect(title.hardExclude).toEqual([]);
+    expect(DEFAULT_FILTER_POLICY.location).toEqual({
+      remoteUs: "eligible",
+      hybridOrOnsiteStates: {},
+      otherUs: "ineligible",
+      nonUs: "ineligible",
+      watchlistRelaxOtherUs: false,
+      countryCodes: ["US"],
+    });
+    expect(DEFAULT_FILTER_POLICY.routing).toEqual({ instantMin: 7, digestMin: 4, exceptionalOnlyMin: 9 });
+    expect(DEFAULT_FILTER_POLICY.sourcing).toEqual({
+      excludeLeadership: false,
+      excludeInternships: false,
+      industryDenyIds: [],
+      remoteRocketshipPages: [],
     });
   });
 
-  it("fills corePatterns when parsing an older stored policy row", () => {
-    const withoutCorePatterns = structuredClone(DEFAULT_FILTER_POLICY) as Partial<
-      typeof DEFAULT_FILTER_POLICY
-    > & { title: Omit<typeof DEFAULT_FILTER_POLICY.title, "corePatterns"> };
-    delete (withoutCorePatterns.title as Partial<typeof DEFAULT_FILTER_POLICY.title>)
-      .corePatterns;
+  it("fills the optional sections when parsing a minimal policy", () => {
+    const minimal = {
+      title: { include: ["data scientist"], hardExclude: [], softExclude: [] },
+      location: { remoteUs: "eligible", hybridOrOnsiteStates: {}, otherUs: "ineligible", nonUs: "ineligible" },
+      employmentTypes: ["full_time"],
+      routing: { instantMin: 7, digestMin: 4, exceptionalOnlyMin: 9 },
+    };
+    const parsed = filterPolicySchema.parse(minimal);
+    expect(parsed.title.corePatterns).toEqual([]);
+    expect(parsed.location.countryCodes).toEqual(["US"]);
+    expect(parsed.sourcing.industryDenyIds).toEqual([]);
+    expect(parsed.sourcing.excludeLeadership).toBe(false);
+  });
 
-    expect(filterPolicySchema.parse(withoutCorePatterns).title.corePatterns).toEqual([
-      "product\\s+manager",
-    ]);
+  it("rejects invalid sourcing values", () => {
+    const bad = structuredClone(DEFAULT_FILTER_POLICY);
+    bad.location.countryCodes = ["usa"];
+    expect(() => filterPolicySchema.parse(bad)).toThrow();
+    const pages = structuredClone(DEFAULT_FILTER_POLICY);
+    pages.sourcing.remoteRocketshipPages = ["https://evil.example/"];
+    expect(() => filterPolicySchema.parse(pages)).toThrow();
   });
 });
 
 describe("seniorityPolicySchema", () => {
-  it("pins defaults to the original routing and feed behavior", () => {
+  it("pins defaults to the TheirStack small-company feed behavior", () => {
     expect(seniorityPolicySchema.parse(DEFAULT_SENIORITY_POLICY)).toEqual({
-      escalateAccessibleRoles: true,
-      accessiblePmMaxYears: 5,
       smallCompanyCarveOut: true,
       smallCompanyMaxEmployees: 20,
     });
@@ -153,13 +163,15 @@ describe("llmCapsSchema (§2.5 — weekly pool)", () => {
   });
 });
 
-describe("enrichmentOutputSchema (§8)", () => {
+describe("enrichmentOutputSchema", () => {
   const valid = {
-    score: 8,
-    rationale: "Strong fit: growth-stage fintech PM role, remote-US.",
-    flags: ["senior_title"],
-    minPmYearsRequired: 3,
+    track: "main",
     companyScale: "midsize",
+    gates: PASSING_GATES,
+    dealbreakersHit: [],
+    score: 8,
+    rationale: "Strong fit: production ML role, remote in the US.",
+    flags: ["senior_title"],
   };
 
   it("rejects an unknown companyScale value", () => {
@@ -174,5 +186,47 @@ describe("enrichmentOutputSchema (§8)", () => {
     expect(() => enrichmentOutputSchema.parse({ ...valid, score: 0 })).toThrow();
     expect(() => enrichmentOutputSchema.parse({ ...valid, score: 11 })).toThrow();
     expect(() => enrichmentOutputSchema.parse({ ...valid, score: 7.5 })).toThrow();
+  });
+});
+
+describe("the enrichment schema compiles on both wire formats", () => {
+  /**
+   * A schema using `.optional()` without `.nullable()` is rejected by OpenAI
+   * structured outputs while the schema is COMPILED, before any request is
+   * sent. The dynamic schema built from the user's tracks is what reaches the
+   * provider, so that is what is compiled here, with no provider call.
+   */
+  const dynamic = buildEnrichmentOutputSchema(
+    tracksSchema.parse([
+      { id: "applied-ml", name: "Applied ML", description: "d", priority: 1 },
+      { id: "contract", name: "Contract", description: "d", priority: 2, dealbreakers: [{ id: "bench", description: "d", effect: "fail" }] },
+    ]),
+    [{ id: "clearance", description: "d", effect: "fail" }],
+  );
+
+  it("compiles for the Anthropic output format", async () => {
+    const { zodOutputFormat } = await import("@anthropic-ai/sdk/helpers/zod");
+    expect(() => zodOutputFormat(enrichmentOutputSchema)).not.toThrow();
+    expect(() => zodOutputFormat(dynamic)).not.toThrow();
+  });
+
+  it("compiles for the OpenAI response format, with every property required", async () => {
+    const { zodResponseFormat } = await import("openai/helpers/zod");
+    let compiled: unknown;
+    expect(() => {
+      compiled = zodResponseFormat(dynamic, "enrichment_output");
+    }).not.toThrow();
+    expect(JSON.stringify(compiled)).toContain('"required"');
+  });
+
+  it("generates the gates before the score, which is the whole mechanism", () => {
+    // Structured outputs are generated in declaration order, so this ordering
+    // is load-bearing: it is what makes the model commit to its gate findings
+    // before it is allowed to pick a number.
+    const keys = Object.keys(dynamic.shape);
+    expect(keys.indexOf("dealbreakersHit")).toBeLessThan(keys.indexOf("score"));
+    expect(keys.indexOf("gates")).toBeLessThan(keys.indexOf("score"));
+    expect(keys.indexOf("track")).toBeLessThan(keys.indexOf("gates"));
+    expect(keys.indexOf("companyScale")).toBeLessThan(keys.indexOf("score"));
   });
 });

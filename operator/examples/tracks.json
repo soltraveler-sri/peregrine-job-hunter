@@ -1,0 +1,13 @@
+{
+  "$comment": "FICTIONAL EXAMPLE — replace before use. One track is the default: every role the profile targets is scored on it, and anything else is 'none'. See tracks.multi.example.json for several tracks with their own priorities, dealbreakers, routing and policy overrides.",
+  "tracks": [
+    {
+      "id": "main",
+      "name": "Main",
+      "description": "Senior or Staff individual-contributor machine-learning engineering, applied science and production data-science roles, remote in the US.",
+      "wants": "Models that ship into a product and are evaluated and monitored in production; a team with real engineering practice; a measurable outcome for the models.",
+      "avoid": "Research-only roles, pure reporting or BI roles, and roles where the modelling is a small part of a data-engineering or analyst job.",
+      "priority": 1
+    }
+  ]
+}

@@ -1,20 +1,20 @@
 import { config } from "dotenv";
-config({ path: [".env.local", ".env"] });
+config({ path: [".env.local", ".env"], quiet: true });
 
 /**
- * Local stand-in for the Vercel Cron schedules in vercel.json, for running
- * Peregrine entirely on localhost (`npm run dev` in one terminal,
- * `npm run dev:cron` in another). Hits the same authenticated endpoints on
- * the same cadence:
+ * The local scheduler: the same ticks as the Vercel Cron schedules in
+ * vercel.json, sent to a dashboard running on this machine. `npm run local`
+ * starts it next to `next start`; on its own it pairs with `npm run dev`
+ * (`npm run dev` in one terminal, `npm run dev:cron` in another).
  *
  *   /api/poll       every 10 minutes
  *   /api/digest     twice hourly (:05 and :35)
  *   /api/heartbeat  daily at 03:00 UTC
  *
- * The in-app poll schedule (business hours / weekend gating, configured on
- * the Settings page) still applies server-side — this runner just provides
- * the ticks, exactly like Vercel Cron does in production. Requires
+ * The poll schedule (business hours and weekends, set on the Settings page)
+ * still applies server-side; this only provides the ticks. Requires
  * CRON_SECRET in .env.local (the endpoints demand the bearer header).
+ * DEV_CRON_BASE_URL overrides the target (default http://localhost:3000).
  */
 
 const BASE_URL = process.env.DEV_CRON_BASE_URL ?? "http://localhost:3000";

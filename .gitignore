@@ -57,3 +57,9 @@ yarn-error.log*
 next-env.d.ts
 .env*.local
 !.env.example
+
+# the user's own configuration (operator/examples holds the committed examples)
+/operator/local/
+
+# per-user Claude Code settings (the project skills in .claude/skills are committed)
+.claude/settings.local.json

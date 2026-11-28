@@ -6,7 +6,7 @@ import type {
 import { NON_US_PLACES, US_CITIES, US_STATES, US_STATE_CODES } from "./us-geo";
 
 /**
- * Core normalization, stages 2–3 (DESIGN.md §6). Provider-blind: operates
+ * Core normalization, stages 2–3 (docs/history/DESIGN.md §6). Provider-blind: operates
  * only on canonical draft fields. Deterministic rules resolve what they can;
  * the classifier fallback is injected by the caller so this module never
  * imports LLM code (replay/eval reuse, §15).
@@ -24,11 +24,16 @@ export interface LocationAnalysis {
   rule: string;
 }
 
-const REMOTE_PATTERN = /\bremote\b|\banywhere\b|\bdistributed\b|work from home/;
+// "distributed" is deliberately absent: it would match "team distributed
+// across nine offices with quarterly travel", which is a multi-hub
+// arrangement, not a remote one.
+const REMOTE_PATTERN = /\bremote\b|\banywhere\b|work from home/;
 const HYBRID_PATTERN = /\bhybrid\b/;
 const ONSITE_PATTERN = /\bin[- ]office\b|\bon[- ]site\b|\bonsite\b/;
-const US_PATTERN =
-  /\b(?:us|usa|u\.s\.a?\.?|united states|north america|americas?)\b/;
+// "north america" and "americas" are deliberately absent: North America
+// includes Canada and Mexico, and such an alternation also matches a bare
+// "America", so "Latin America" would read as a US signal.
+const US_PATTERN = /\b(?:us|usa|u\.s\.a?\.?|united states)\b/;
 
 function findStateCode(original: string): string | null {
   // Uppercase two-letter codes in state position: "Austin, TX", "(NY)", "TX".
@@ -160,12 +165,111 @@ export function mapEligibility(
 // Rules over the whole job (stage 2)
 // ---------------------------------------------------------------------------
 
+/**
+ * Residency restrictions stated in the body rather than in a location field.
+ *
+ * Only the HARD lead is used to attach a flag. A measured pass over the live
+ * corpus found the softer "based in X" form is roughly 60% false alarms,
+ * because a JD saying "our engineering team is partly based in China" is
+ * describing the team, not the candidate, and one such posting is escalated
+ * today. Precision matters more than recall here: the model reads the body
+ * anyway and records the remote gate itself, so this flag is a nudge, not the
+ * decision.
+ */
+const RESIDENCY_HARD_LEAD =
+  /\b(?:must\s+(?:currently\s+)?(?:be\s+)?(?:resid(?:e|ing)|located)\s+in|hiring\s+remotely\s+in|(?:open\s+only|only\s+open)\s+to\s+residents\s+of)\s+(?:the\s+)?((?:[a-z][a-z.]*)(?:[ ,&]+(?:and |or |the )?[a-z][a-z.]*){0,3})/gi;
+
+/** "we are unable to hire in France" is not a residency requirement. */
+const RESIDENCY_NEGATION =
+  /\b(?:unable|not able|can(?:not|'t)|won'?t|will not|does not|don'?t|excluding|except)\b[^.]{0,70}$/i;
+
+const US_TOKENS = new Set(["us", "usa", "u.s.", "u.s.a", "united states", "america"]);
+
+/**
+ * Places named in a hard residency lead, minus any that are simply the US.
+ * Returns an empty array when the restriction is to the US itself (which
+ * confirms eligibility rather than restricting it) or when negated.
+ */
+/**
+ * Timezone residency ("U.S. West location (Pacific Timezone) required", "must
+ * reside in the Eastern time zone"), which the place scan never saw (round
+ * three). Only a REQUIRED timezone counts; an overlap preference does not.
+ */
+const TZ_NAME = "(pacific|mountain|central|eastern)";
+const TIMEZONE_RESIDENCY: RegExp[] = [
+  new RegExp(String.raw`\b${TZ_NAME}\s+time\s*zone\)?\s+(?:is\s+)?required\b`, "gi"),
+  new RegExp(
+    String.raw`\bmust\s+(?:currently\s+)?(?:be\s+)?(?:resid(?:e|ing)|live|located|based)\s+in\s+(?:the\s+)?${TZ_NAME}\s+time\s*zone\b`,
+    "gi",
+  ),
+];
+
+export function residencyRestrictions(descriptionHtml: string): string[] {
+  const text = stripTags(descriptionHtml.slice(0, 8192));
+  const found: string[] = [];
+  for (const pattern of TIMEZONE_RESIDENCY) {
+    for (const match of text.matchAll(pattern)) {
+      const after = text.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + match[0].length + 20);
+      if (/^\s*but\s+not\b/i.test(after)) continue;
+      const place = `${match[1].toLowerCase()} timezone`;
+      if (!found.includes(place)) found.push(place);
+    }
+  }
+  for (const match of text.matchAll(RESIDENCY_HARD_LEAD)) {
+    const before = text.slice(Math.max(0, match.index - 90), match.index);
+    if (RESIDENCY_NEGATION.test(before)) continue;
+    const candidates = match[1]
+      .split(/,|&|\band\b|\bor\b/)
+      .map((part) => part.trim().toLowerCase().replace(/^the\s+/, "").replace(/\.$/, ""))
+      .filter(Boolean);
+    if (candidates.length === 0) continue;
+    // A restriction TO the US confirms eligibility rather than restricting it.
+    if (candidates.some((place) => US_TOKENS.has(place))) continue;
+    // Keep only tokens that actually name a place. The lead phrase runs into
+    // the rest of the sentence ("must reside in Canada to be considered"), and
+    // a place gate is a far more reliable terminator than punctuation.
+    for (const candidate of candidates) {
+      const place = knownPlacePrefix(candidate);
+      if (place && !found.includes(place)) found.push(place);
+    }
+  }
+  return found;
+}
+
+/**
+ * The longest leading run of words in `phrase` that names a place we recognise:
+ * a non-US country or city, or a US state by name. Null when none does.
+ */
+function knownPlacePrefix(phrase: string): string | null {
+  // The capture can run past a sentence end ("canada. we offer ..."): cut the
+  // phrase at the first word that ends a sentence, and drop that punctuation
+  // ("Must reside in Canada. We offer" must still flag Canada).
+  const words: string[] = [];
+  for (const raw of phrase.split(/\s+/).filter(Boolean)) {
+    const word = raw.replace(/[.,;:!?)]+$/, "");
+    if (word) words.push(word);
+    if (word !== raw) break;
+  }
+  for (let take = Math.min(words.length, 3); take >= 1; take -= 1) {
+    const candidate = words.slice(0, take).join(" ");
+    if (NON_US_PLACES.has(candidate)) return candidate;
+    if (US_STATES[candidate]) return candidate;
+  }
+  return null;
+}
+
 export interface NormalizationInput {
   title: string;
   locations: string[];
   descriptionHtml: string;
   /** Stage-1 structured value from the adapter ("unknown" when absent). */
   workplaceType: WorkplaceType;
+  /**
+   * Posted salary currency, when the source gave one. A non-USD currency is a
+   * job-level non-US signal: a posting paid in EUR, GBP, CAD or SGD whose only
+   * US connection is the word "remote" is not a US seat.
+   */
+  compCurrency?: string | null;
 }
 
 export interface RulesOutcome {
@@ -173,6 +277,13 @@ export interface RulesOutcome {
   locationEligibility: LocationEligibility;
   conclusive: boolean;
   confidence: number;
+  /**
+   * Observations the rules made that the eligibility verdict alone throws
+   * away: `multi_region` when both a US and a non-US option were listed, and
+   * `residency_restricted` when the body states one. Passed to enrichment as
+   * evidence.
+   */
+  locationFlags?: string[];
   rule: string;
 }
 
@@ -185,6 +296,34 @@ function stripTags(html: string): string {
 
 export function applyRules(input: NormalizationInput, policy: FilterPolicy): RulesOutcome {
   const all = input.locations.map(analyzeLocation);
+
+  const locationFlags: string[] = [];
+  // A posted salary in a foreign currency settles the country question that
+  // "Remote" alone leaves open. Checked BEFORE the remote shortcut in
+  // mapEligibility, which is what let a GBP-salaried UK role read as
+  // remote-US: an unresolved foreign city yields scope "unknown", and
+  // "unknown + remote" was assumed to mean the US.
+  const currency = input.compCurrency?.trim().toUpperCase();
+  const foreignCurrency = Boolean(currency && currency !== "USD");
+  if (foreignCurrency && !all.some((a) => a.scope === "us")) {
+    return {
+      workplaceType: input.workplaceType,
+      locationEligibility: policy.location.nonUs,
+      conclusive: true,
+      confidence: 0.85,
+      rule: `non_usd_currency_${currency?.toLowerCase()}`,
+      locationFlags: ["non_us_currency"],
+    };
+  }
+  if (
+    all.some((a) => a.scope === "us" || a.state !== null) &&
+    all.some((a) => a.scope === "non_us")
+  ) {
+    locationFlags.push("multi_region");
+  }
+  for (const place of residencyRestrictions(input.descriptionHtml)) {
+    locationFlags.push(`residency_restricted:${place}`);
+  }
 
   // Geo-less workplace keywords ("Hybrid", "In-Office") are modifiers that
   // qualify the other location strings (Cloudflare's location.name works
@@ -254,6 +393,7 @@ export function applyRules(input: NormalizationInput, policy: FilterPolicy): Rul
         conclusive: usInDesc, // remote + explicit US in description: settled
         confidence: usInDesc ? 0.8 : 0.55,
         rule: usInDesc ? "description_remote_us" : "description_remote",
+        locationFlags,
       };
     }
     return {
@@ -262,6 +402,7 @@ export function applyRules(input: NormalizationInput, policy: FilterPolicy): Rul
       conclusive: false,
       confidence: 0.3,
       rule: "no_signal",
+      locationFlags,
     };
   }
 
@@ -281,6 +422,7 @@ export function applyRules(input: NormalizationInput, policy: FilterPolicy): Rul
     conclusive,
     confidence: assumedUs ? 0.65 : best.analysis.confidence,
     rule: assumedUs ? "bare_remote_assumed_us" : best.analysis.rule,
+    locationFlags,
   };
 }
 
@@ -308,6 +450,8 @@ export interface NormalizationOutcome {
   confidence: number;
   rule: string;
   classifierUsed: boolean;
+  /** Rules observations passed to enrichment as evidence (see RulesOutcome). */
+  locationFlags: string[];
 }
 
 export function eligibilityFromVerdict(
@@ -415,6 +559,7 @@ export async function normalizeJob(
       confidence: rules.confidence,
       rule: rules.rule,
       classifierUsed: false,
+      locationFlags: rules.locationFlags ?? [],
     };
   } else {
     const verdict = await classify({
@@ -433,6 +578,7 @@ export async function normalizeJob(
         confidence: Math.min(rules.confidence, 0.4),
         rule: `${rules.rule}+classifier_unavailable`,
         classifierUsed: verdict !== null,
+        locationFlags: rules.locationFlags ?? [],
       };
     } else {
       outcome = {
@@ -442,6 +588,9 @@ export async function normalizeJob(
         confidence: verdict.confidence,
         rule: "classifier",
         classifierUsed: true,
+        // The rules' observations survive a classifier override: they are
+        // findings about the posting, not an eligibility verdict.
+        locationFlags: rules.locationFlags ?? [],
       };
     }
   }

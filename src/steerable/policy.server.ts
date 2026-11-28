@@ -23,7 +23,7 @@ import { z } from "zod";
 
 /**
  * Peregrine is a single-operator personal instrument; see
- * STEERABLE_INTEGRATION.md §5 for the creative-tool posture rationale.
+ * docs/history/STEERABLE_INTEGRATION.md §5 for the creative-tool posture rationale.
  */
 export { STEERING_POLICY_OVERRIDES, STEERING_POSTURE };
 

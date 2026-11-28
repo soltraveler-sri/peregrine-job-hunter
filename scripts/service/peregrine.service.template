@@ -1,0 +1,19 @@
+# Rendered by scripts/service/install-linux.sh. Edit the template, not the installed copy.
+[Unit]
+Description=Peregrine job watcher (dashboard and scheduler)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory={{REPO}}
+ExecStart="{{NODE}}" "{{REPO}}/node_modules/tsx/dist/cli.mjs" "{{REPO}}/scripts/local.ts"
+Environment="PATH={{PATH}}"
+Environment="PORT={{PORT}}"
+Restart=on-failure
+RestartSec=30
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

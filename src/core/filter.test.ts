@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { applyFilter, titlePrescreen, type FilterInput } from "./filter";
-import { DEFAULT_FILTER_POLICY } from "./types";
+import { ILLUSTRATIVE_POLICY } from "./testing/policies";
 
-const policy = DEFAULT_FILTER_POLICY;
+const policy = ILLUSTRATIVE_POLICY;
 
 function input(overrides: Partial<FilterInput>): FilterInput {
   return {
@@ -82,9 +82,9 @@ describe("applyFilter (§7)", () => {
 
   it("passes any product-adjacent title (recall-first; enrichment ranks them)", () => {
     // Deliberately broad: product-adjacent noise reaches the scorer, which is
-    // calibrated to rank designer/marketing/counsel roles down.
+    // calibrated to rank designer/analytics/counsel roles down.
     for (const title of [
-      "Product Marketing Lead",
+      "Product Analytics Lead",
       "Senior Product Designer",
       "Product Counsel",
     ]) {
@@ -123,7 +123,7 @@ describe("applyFilter (§7)", () => {
     );
     expect(
       applyFilter(input({ locationEligibility: "exceptional_only" }), policy).flags,
-    ).toContain("ny_exception");
+    ).toContain("exceptional_location");
     expect(applyFilter(input({ locationEligibility: "unknown" }), policy).flags).toContain(
       "location_unknown",
     );
@@ -151,82 +151,5 @@ describe("applyFilter (§7)", () => {
       policy,
     );
     expect(result.outcome).toBe("ineligible_location");
-  });
-});
-
-describe("isGenuinePmTitle (product-first)", () => {
-  it("matches genuine product-manager titles regardless of level or suffix", async () => {
-    const { isGenuinePmTitle } = await import("./filter");
-    for (const t of [
-      "Product Manager",
-      "Product Manager, Onboarding",
-      "Growth Product Manager",
-      "Senior Product Manager",
-      "Associate Product Manager",
-      "Product Manager II - Growth",
-      "AI Product Manager, Platform",
-    ])
-      expect(isGenuinePmTitle(t, policy)).toBe(true);
-  });
-
-  it("rejects marketing-first and non-PM 'product' titles", async () => {
-    const { isGenuinePmTitle } = await import("./filter");
-    for (const t of [
-      "Product Marketing Manager",
-      "Principal Product Marketing Manager",
-      "Product Operations Manager",
-      "Product Designer",
-      "Product Owner",
-      "Program Manager, Product",
-    ])
-      expect(isGenuinePmTitle(t, policy)).toBe(false);
-  });
-});
-
-describe("isSeniorTitle (policy-driven seniority routing gate)", () => {
-  it("detects senior/lead/leadership markers", async () => {
-    const { isSeniorTitle } = await import("./filter");
-    for (const t of [
-      "Senior Product Manager",
-      "Sr. Product Manager",
-      "Sr Product Manager",
-      "Lead Product Manager",
-      "Product Lead",
-      "Principal Product Manager",
-      "Staff Product Manager",
-      "Group Product Manager",
-      "Head of Product",
-      "Director of Product",
-      "VP of Product",
-      "Vice President, Product",
-      "Chief Product Officer",
-    ])
-      expect(isSeniorTitle(t, policy)).toBe(true);
-  });
-
-  it("passes titles without configured senior markers", async () => {
-    const { isSeniorTitle } = await import("./filter");
-    for (const t of [
-      "Product Manager",
-      "Product Manager II",
-      "Product Manager I - Growth",
-      "Associate Product Manager",
-      "Apprentice Product Manager",
-      "Founding Product Manager",
-      "Growth Product Manager",
-      "Product Manager, Leadership Tools", // "leadership" must not trip "lead"
-      "Product Manager, Payments",
-    ])
-      expect(isSeniorTitle(t, policy)).toBe(false);
-  });
-
-  it("follows a customized soft-exclude vocabulary", async () => {
-    const { isSeniorTitle } = await import("./filter");
-    const customized = {
-      ...policy,
-      title: { ...policy.title, softExclude: ["executive"] },
-    };
-    expect(isSeniorTitle("Executive Product Manager", customized)).toBe(true);
-    expect(isSeniorTitle("Senior Product Manager", customized)).toBe(false);
   });
 });

@@ -1,0 +1,22 @@
+{
+  "synthetic": true,
+  "reason": "Invented posting for the fictional example candidate; no real employer.",
+  "posting": {
+    "title": "Freelance Machine Learning Engineer - Remote Projects",
+    "locations": [
+      "Remote - US"
+    ],
+    "workplaceType": "remote",
+    "employmentType": "contract",
+    "descriptionHtml": "<p>Gigspindle connects freelancers with clients worldwide.</p><p>Create your Gigspindle profile, browse machine-learning projects posted by clients, and submit proposals at the hourly rate you set. Projects range from a few hours to a few months. Payments are held in escrow and released when the client approves each milestone.</p><ul><li>Build a portfolio of ML work on your profile.</li><li>Respond to project invitations within 24 hours.</li></ul>"
+  },
+  "company": {
+    "name": "Gigspindle",
+    "tier": "B",
+    "industryTags": [
+      "freelance-marketplace"
+    ],
+    "stage": null,
+    "notes": "Online freelance marketplace; about 400 employees and two million registered freelancers."
+  }
+}

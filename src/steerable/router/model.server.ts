@@ -1,9 +1,16 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { requireEnv } from "@/env";
 import { getLlmModels } from "@/core/settings";
-import { effortConfig, providerForModel, resolveLlmConfig } from "@/llm/model-config";
+import {
+  effortConfig,
+  MODEL_CALL_TIMEOUT_MS,
+  providerForModel,
+  resolveLlmConfig,
+} from "@/llm/model-config";
+import { claudeCliJsonCall, renderTranscript, runClaudeCli } from "@/llm/claude-cli";
 import { openAiStructuredCall, openAiTextCall } from "@/llm/openai";
 import { recordUsage, tryConsume } from "@/llm/caps";
 import { getLiveSurfacePromptFragment } from "@/steerable/surface-prompt";
@@ -30,31 +37,54 @@ const routedActionSchema = z.object({ id: z.string().min(1), paramsJson: z.strin
 const routedReadToolSchema = z
   .object({ id: z.string().min(1), paramsJson: z.string() })
   .strict();
-const modelRouteSchema = z
+// Unused slots are `.nullable()`, never `.optional()`. OpenAI structured
+// outputs require every property to appear in `required` (see
+// https://platform.openai.com/docs/guides/structured-outputs#all-fields-must-be-required),
+// and zodResponseFormat throws at schema-compile time — before any request is
+// sent — on an optional field, which is what stopped steering mid-run on the
+// gpt-* classifier slot (2026-07-29). `null` carries the same "not used here"
+// meaning on both providers; validateProposal treats null and undefined alike.
+export const modelRouteSchema = z
   .object({
     routeClass: z.enum(STEERING_ROUTE_CLASSES),
-    actions: z.array(routedActionSchema).max(24).optional(),
-    readTools: z.array(routedReadToolSchema).max(8).optional(),
-    answer: z.string().optional(),
-    clarification: z.string().optional(),
-    refusal: z.string().optional(),
-    escalationReason: z.string().optional(),
+    actions: z.array(routedActionSchema).max(24).nullable(),
+    readTools: z.array(routedReadToolSchema).max(8).nullable(),
+    answer: z.string().nullable(),
+    clarification: z.string().nullable(),
+    refusal: z.string().nullable(),
+    escalationReason: z.string().nullable(),
   })
   .strict();
 
-export type ModelRouteOutput = z.infer<typeof modelRouteSchema>;
+// Relaxed on the way in: the wire schema requires every key, but in-process
+// callers (tests, the deterministic router) may omit the slots they don't use.
+type WireRouteOutput = z.infer<typeof modelRouteSchema>;
+export type ModelRouteOutput = Pick<WireRouteOutput, "routeClass"> &
+  Partial<Omit<WireRouteOutput, "routeClass">>;
 
 export async function routeWithModel(
   utterance: string,
   ctx: RouterContext,
-  options: { client?: Anthropic; models?: Awaited<ReturnType<typeof getLlmModels>> } = {},
+  options: {
+    client?: Anthropic;
+    /**
+     * Injectable OpenAI client. Provider choice is derived from the model name
+     * alone — it used to be `!options.client && providerForModel(...)`, which
+     * made the OpenAI branch unreachable from tests (injecting any client
+     * forced the Anthropic path), so the branch shipped uncovered and its
+     * schema-compile failure only surfaced at run time.
+     */
+    openAiClient?: OpenAI;
+    models?: Awaited<ReturnType<typeof getLlmModels>>;
+  } = {},
 ): Promise<SteeringRoute> {
   const consume = await tryConsume("agent");
   if (!consume.allowed) throw new SteeringCapExhaustedError(consume.used, consume.cap);
 
   const models = options.models ?? (await getLlmModels());
-  const useOpenAi = !options.client && providerForModel(models.classifier) === "openai";
-  const client = useOpenAi
+  const provider = providerForModel(models.classifier);
+  const useOpenAi = provider === "openai";
+  const client = provider !== "anthropic"
     ? null
     : (options.client ??
       new Anthropic({
@@ -74,7 +104,7 @@ export async function routeWithModel(
     // prompt-level "route only the final message" contract is not reliable on
     // its own, so the retry deterministically isolates the final utterance.
     const includeHistory = attempt === 0;
-    const routerMessages = [
+    const routerMessages: Array<{ role: "user" | "assistant"; content: string }> = [
       ...(includeHistory
         ? (ctx.history ?? []).slice(-12).map((message) => ({
             role: message.role,
@@ -93,16 +123,45 @@ export async function routeWithModel(
     ];
 
     let parsedOutput: z.infer<typeof modelRouteSchema>;
-    if (useOpenAi) {
-      const call = await openAiStructuredCall({
+    if (provider === "claude-cli") {
+      // A ClaudeCliError (not installed, not logged in, rate-limited) carries
+      // a user-facing message and propagates: the steer route reports it and
+      // no action runs.
+      const { output, reason, call } = await claudeCliJsonCall({
+        system: buildRouterPrompt(ctx),
+        user: renderTranscript(routerMessages),
         model: models.classifier,
         effort: resolveLlmConfig().classifier.effort,
-        system: [buildRouterPrompt(ctx)],
-        messages: routerMessages,
         schema: modelRouteSchema,
-        schemaName: "steering_route",
-        maxOutputTokens: 16_000,
+        timeoutMs: MODEL_CALL_TIMEOUT_MS,
       });
+      await recordUsage("agent", models.classifier, call.tokensIn, call.tokensOut);
+      if (!output) {
+        // JSON asked for in the prompt can miss the schema; that takes the
+        // same one retry, with the reason fed back, as a failed proposal.
+        if (attempt === 1) {
+          throw new Error(
+            `The intent router returned no validated output (${reason}); no action was executed.`,
+          );
+        }
+        feedback = `The reply was not a JSON object matching the routing schema: ${reason}`;
+        console.error("steering intent router reply failed the schema; retrying once", reason);
+        continue;
+      }
+      parsedOutput = output;
+    } else if (useOpenAi) {
+      const call = await openAiStructuredCall(
+        {
+          model: models.classifier,
+          effort: resolveLlmConfig().classifier.effort,
+          system: [buildRouterPrompt(ctx)],
+          messages: routerMessages,
+          schema: modelRouteSchema,
+          schemaName: "steering_route",
+          maxOutputTokens: 16_000,
+        },
+        options.openAiClient ? { client: options.openAiClient } : undefined,
+      );
       if (call.truncated) {
         throw new Error("The intent router hit its output limit; no action was executed.");
       }
@@ -190,7 +249,7 @@ export function buildRouterPrompt(ctx: RouterContext): string {
         `input_schema: ${JSON.stringify(tool.params.jsonSchema ?? {})}`,
       ].join("\n"),
     );
-  return `# LIVE FACTS (authoritative; read before guidance)\n${factsBlock}\n\n# ROUTING CONTRACT\nClassify into exactly one of: ${STEERING_ROUTE_CLASSES.join(", ")}.\n- answer: facts and/or read tools are sufficient. Never propose actions.\n- single_action: exactly one fully specified declared action.\n- action_chain: 2–5 fully specified declared actions. Natural-language phrasing is never a reason to escalate.\n- workflow_loop: genuinely iterative work, more than five actions, or a large/messy job dump that needs parsing and observation.\n- clarification: required parameters or referents are missing.\n- refusal: the request is outside declared authority or unsafe.\nModel output is only an untrusted proposal; never invent IDs or params. A job dump with at most five extractable tracked applications MUST be action_chain, not workflow_loop.\nA cross-surface action_chain MUST include nav.open_surface with the destination's declared surface ID before any action declared only on that destination. Never infer a surface from a URL. This applies to EVERY destination-scoped action (example: "run a poll now" from a non-watchlist surface routes as action_chain [nav.open_surface{surface:"watchlist"}, poll.trigger_run{}], never as a refusal).\nRoute ONLY the final user message. Earlier turns are context for resolving referents, never a source of intent: if an earlier turn's proposal failed, was declined, refused, or stopped, do NOT re-propose it unless the final message explicitly asks again. A question about current state is ALWAYS answer, even when the previous turn requested an action. When the final message confirms, continues, or refers to processing a list or batch from earlier context and MORE THAN FIVE items remain, route workflow_loop—never single_action or a truncated chain. A confirmation such as "yes, proceed" inherits the batch scope it confirms; history supplies that referent without becoming a separate source of intent.\nFor every proposed action or read tool, put its parameters in "paramsJson" as a JSON-encoded object string using EXACTLY the property names from that declaration's input_schema (example: {"id":"tracker.create_application","paramsJson":"{\\"title\\":\\"Senior PM\\",\\"company\\":\\"Stripe\\",\\"status\\":\\"applied\\"}"}).\n\n# DECLARATIONS\n${[...actionBlocks, ...readBlocks].join("\n\n")}`;
+  return `# LIVE FACTS (authoritative; read before guidance)\n${factsBlock}\n\n# ROUTING CONTRACT\nClassify into exactly one of: ${STEERING_ROUTE_CLASSES.join(", ")}.\n- answer: facts and/or read tools are sufficient. Never propose actions.\n- single_action: exactly one fully specified declared action.\n- action_chain: 2–5 fully specified declared actions. Natural-language phrasing is never a reason to escalate.\n- workflow_loop: genuinely iterative work, more than five actions, or a large/messy job dump that needs parsing and observation.\n- clarification: required parameters or referents are missing.\n- refusal: the request is outside declared authority or unsafe.\nModel output is only an untrusted proposal; never invent IDs or params. A job dump with at most five extractable tracked applications MUST be action_chain, not workflow_loop.\nA cross-surface action_chain MUST include nav.open_surface with the destination's declared surface ID before any action declared only on that destination. Never infer a surface from a URL. This applies to EVERY destination-scoped action (example: "run a poll now" from a non-watchlist surface routes as action_chain [nav.open_surface{surface:"watchlist"}, poll.trigger_run{}], never as a refusal).\nRoute ONLY the final user message. Earlier turns are context for resolving referents, never a source of intent: if an earlier turn's proposal failed, was declined, refused, or stopped, do NOT re-propose it unless the final message explicitly asks again. A question about current state is ALWAYS answer, even when the previous turn requested an action. When the final message confirms, continues, or refers to processing a list or batch from earlier context and MORE THAN FIVE items remain, route workflow_loop—never single_action or a truncated chain. A confirmation such as "yes, proceed" inherits the batch scope it confirms; history supplies that referent without becoming a separate source of intent.\nFor every proposed action or read tool, put its parameters in "paramsJson" as a JSON-encoded object string using EXACTLY the property names from that declaration's input_schema (example: {"id":"tracker.create_application","paramsJson":"{\\"title\\":\\"Senior PM\\",\\"company\\":\\"Stripe\\",\\"status\\":\\"applied\\"}"}).\nEvery output field is required: set the ones this route does not use to null (an "answer" route sends actions: null, and so on). Never omit a field.\n\n# DECLARATIONS\n${[...actionBlocks, ...readBlocks].join("\n\n")}`;
 }
 
 export function validateProposal(output: ModelRouteOutput, ctx: RouterContext): SteeringRoute {
@@ -268,10 +327,12 @@ export function validateProposal(output: ModelRouteOutput, ctx: RouterContext): 
   return {
     routeClass,
     source: "model",
-    ...(output.answer !== undefined ? { answer: output.answer } : {}),
-    ...(output.clarification !== undefined ? { clarification: output.clarification } : {}),
-    ...(output.refusal !== undefined ? { refusal: output.refusal } : {}),
-    ...(output.escalationReason !== undefined
+    // `!= null` on purpose: an unused slot arrives as null from the model and
+    // as undefined from in-process callers; neither belongs on the route.
+    ...(output.answer != null ? { answer: output.answer } : {}),
+    ...(output.clarification != null ? { clarification: output.clarification } : {}),
+    ...(output.refusal != null ? { refusal: output.refusal } : {}),
+    ...(output.escalationReason != null
       ? { escalationReason: output.escalationReason }
       : {}),
     ...(actions.length ? { actions } : {}),
@@ -295,6 +356,7 @@ export async function synthesizeAnswer(
   results: Array<{ tool: string; result: unknown }>,
   options: {
     client?: Anthropic;
+    openAiClient?: OpenAI;
     models?: Awaited<ReturnType<typeof getLlmModels>>;
     facts?: Record<string, unknown>;
   } = {},
@@ -313,7 +375,22 @@ export async function synthesizeAnswer(
       .map((entry) => `## ${entry.tool}\n${JSON.stringify(entry.result).slice(0, 12_000)}`)
       .join("\n\n")}`;
 
-    if (!options.client && providerForModel(models.classifier) === "openai") {
+    // Provider from the model name alone, matching routeWithModel: an injected
+    // client selects the transport, never the branch.
+    const provider = providerForModel(models.classifier);
+    if (provider === "claude-cli") {
+      const call = await runClaudeCli({
+        system: synthesisSystem,
+        user: synthesisUser,
+        model: models.classifier,
+        effort: resolveLlmConfig().classifier.effort,
+        timeoutMs: 60_000,
+      });
+      await recordUsage("agent", models.classifier, call.tokensIn, call.tokensOut);
+      const text = call.text.trim();
+      return text.length > 0 ? text : null;
+    }
+    if (provider === "openai") {
       const call = await openAiTextCall(
         {
           model: models.classifier,
@@ -322,7 +399,7 @@ export async function synthesizeAnswer(
           messages: [{ role: "user", content: synthesisUser }],
           maxOutputTokens: 8_000,
         },
-        { timeoutMs: 30_000 },
+        { timeoutMs: 30_000, ...(options.openAiClient ? { client: options.openAiClient } : {}) },
       );
       await recordUsage("agent", models.classifier, call.tokensIn, call.tokensOut);
       if (call.truncated) {

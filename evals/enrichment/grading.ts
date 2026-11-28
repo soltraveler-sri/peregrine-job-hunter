@@ -1,7 +1,14 @@
+import type { GateBlock, GateVerdict } from "@/core/scoring-gates";
 import type { EnrichmentOutput } from "@/core/types";
-import type { CaseExpectation, ScoreBand } from "./schemas";
+import type {
+  BandExpectation,
+  CaseExpectation,
+  ConcreteScoreBand,
+  GateExpectation,
+} from "./schemas";
 
-export type ConcreteScoreBand = Exclude<ScoreBand, "any">;
+export type { ConcreteScoreBand };
+export type Route = "instant" | "digest" | "none";
 
 export function scoreToBand(score: number): ConcreteScoreBand {
   if (score <= 3) return "1-3";
@@ -14,57 +21,130 @@ export function wordCount(value: string): number {
   return words?.length ?? 0;
 }
 
+/** Whether an expectation constrains the band at all (`any` does not). */
+export function isBandLabeled(expectation: BandExpectation): boolean {
+  return expectation !== "any";
+}
+
+export function bandMatches(expectation: BandExpectation, actual: ConcreteScoreBand | null): boolean {
+  if (actual === null) return false;
+  if (expectation === "any") return true;
+  return Array.isArray(expectation) ? expectation.includes(actual) : expectation === actual;
+}
+
 export interface ProgrammaticChecks {
   rationaleWordCount: number | null;
   rationaleWithin60Words: boolean;
 }
 
+export interface GateCheck {
+  field: keyof GateExpectation;
+  expected: unknown;
+  actual: unknown;
+  match: boolean;
+}
+
 export interface OutputGrade {
-  expectedBand: ScoreBand;
+  expectedBand: BandExpectation;
+  /** Band of the final score (after the gate policy). */
   actualBand: ConcreteScoreBand | null;
   bandMatch: boolean;
+  expectedModelBand: BandExpectation | null;
+  actualModelBand: ConcreteScoreBand | null;
+  /** Null when the expectation sets no model band. */
+  modelBandMatch: boolean | null;
+  track: { expected: string | string[] | null; actual: string | null; match: boolean | null };
+  dealbreakers: { expected: string[]; actual: string[]; match: boolean };
+  gateChecks: GateCheck[];
+  route: { expected: Route | null; actual: Route | null; match: boolean | null };
+  /** The flags graded: the model's own plus those the gate policy derives. */
+  actualFlags: string[];
   missingRequiredFlags: string[];
   presentForbiddenFlags: string[];
   hardFailReasons: string[];
   extractionMatches: {
-    minPmYearsRequired: boolean;
     companyScale: boolean;
   };
   programmaticChecks: ProgrammaticChecks;
 }
 
-export function gradeEnrichmentOutput(
-  expectation: CaseExpectation,
-  expectedExtractions: {
-    minPmYearsRequired: number | null;
-    companyScale: "startup" | "midsize" | "large" | "unknown";
-  },
-  output: EnrichmentOutput | null,
-): OutputGrade {
-  const actualFlags = output?.flags ?? [];
-  const missingRequiredFlags = expectation.requiredFlags.filter(
-    (flag) => !actualFlags.includes(flag),
-  );
-  const presentForbiddenFlags = expectation.forbiddenFlags.filter((flag) =>
-    actualFlags.includes(flag),
-  );
+/** Compare the listed gate fields; free-text fields are graded on presence. */
+export function gradeGates(expected: GateExpectation | undefined, actual: GateBlock | null): GateCheck[] {
+  if (!expected) return [];
+  return (Object.entries(expected) as Array<[keyof GateExpectation, unknown]>)
+    .filter(([, value]) => value !== undefined)
+    .map(([field, value]) => {
+      const raw = actual ? actual[field] : undefined;
+      const actualValue = field === "workforceCut" || field === "saleProcess" ? (actual ? raw !== null : undefined) : raw;
+      const match =
+        actual !== null &&
+        (Array.isArray(value) ? (value as unknown[]).includes(actualValue) : value === actualValue);
+      return { field, expected: value, actual: actualValue ?? null, match };
+    });
+}
+
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  const left = [...new Set(a)].sort();
+  const right = [...new Set(b)].sort();
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+export function gradeEnrichmentOutput(params: {
+  expectation: CaseExpectation;
+  expectedExtractions: { companyScale: "startup" | "midsize" | "large" | "unknown" };
+  output: EnrichmentOutput | null;
+  /** The gate policy's verdict on the output; null when there is no output. */
+  verdict: GateVerdict | null;
+  route: Route | null;
+}): OutputGrade {
+  const { expectation, output, verdict } = params;
+  const actualFlags = output ? [...new Set([...output.flags, ...(verdict?.derivedFlags ?? [])])] : [];
+  const missingRequiredFlags = expectation.requiredFlags.filter((flag) => !actualFlags.includes(flag));
+  const presentForbiddenFlags = expectation.forbiddenFlags.filter((flag) => actualFlags.includes(flag));
   const hardFailReasons = [
     ...(output ? [] : ["enrichment_output_missing"]),
     ...missingRequiredFlags.map((flag) => `missing_required_flag:${flag}`),
     ...presentForbiddenFlags.map((flag) => `present_forbidden_flag:${flag}`),
   ];
-  const actualBand = output ? scoreToBand(output.score) : null;
+  const finalScore = verdict?.score ?? null;
+  const actualBand = finalScore === null ? null : scoreToBand(finalScore);
+  const actualModelBand = output ? scoreToBand(output.score) : null;
+  const actualTrack = verdict?.track ?? output?.track ?? null;
+  const expectedTrack = expectation.track ?? null;
+  const actualDealbreakers = output?.dealbreakersHit ?? [];
   return {
     expectedBand: expectation.band,
     actualBand,
-    bandMatch:
-      actualBand !== null && (expectation.band === "any" || expectation.band === actualBand),
+    bandMatch: bandMatches(expectation.band, actualBand),
+    expectedModelBand: expectation.modelBand ?? null,
+    actualModelBand,
+    modelBandMatch: expectation.modelBand ? bandMatches(expectation.modelBand, actualModelBand) : null,
+    track: {
+      expected: expectedTrack,
+      actual: actualTrack,
+      match:
+        expectedTrack === null
+          ? null
+          : actualTrack !== null &&
+            (Array.isArray(expectedTrack) ? expectedTrack.includes(actualTrack) : expectedTrack === actualTrack),
+    },
+    dealbreakers: {
+      expected: expectation.dealbreakers,
+      actual: actualDealbreakers,
+      match: output !== null && sameSet(expectation.dealbreakers, actualDealbreakers),
+    },
+    gateChecks: gradeGates(expectation.gates, output?.gates ?? null),
+    route: {
+      expected: expectation.route ?? null,
+      actual: params.route,
+      match: expectation.route ? params.route === expectation.route : null,
+    },
+    actualFlags,
     missingRequiredFlags,
     presentForbiddenFlags,
     hardFailReasons,
     extractionMatches: {
-      minPmYearsRequired: output?.minPmYearsRequired === expectedExtractions.minPmYearsRequired,
-      companyScale: output?.companyScale === expectedExtractions.companyScale,
+      companyScale: output?.companyScale === params.expectedExtractions.companyScale,
     },
     programmaticChecks: {
       rationaleWordCount: output ? wordCount(output.rationale) : null,

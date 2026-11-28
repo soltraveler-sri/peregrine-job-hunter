@@ -11,7 +11,7 @@ import type { FeedAdapter, FeedCursor, FeedPosting, FeedQuery, RawPosting } from
  * behind Cloudflare). Obtaining that token would mean reverse-engineering their
  * session — anti-bot evasion, which is a hard line we do NOT cross. So this
  * adapter ships **dormant**: its feed_sources row is enabled=false and the
- * operator must consciously enable it (V2-3 UI). If enabled while still gated,
+ * user must consciously enable it (V2-3 UI). If enabled while still gated,
  * fetchNew's 401 trips the standard consecutive-failure backoff (→ daily) and
  * the failure surfaces in ops — it degrades, never crashes the feeds phase.
  *

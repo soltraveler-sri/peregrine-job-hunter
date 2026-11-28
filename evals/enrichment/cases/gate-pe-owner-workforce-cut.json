@@ -1,0 +1,19 @@
+{
+  "id": "gate-pe-owner-workforce-cut",
+  "strata": [
+    "gate",
+    "ownership",
+    "workforce-cut"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/gate-pe-owner-workforce-cut.json",
+    "titlePattern": "^Senior Machine Learning Engineer, Claims Triage$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

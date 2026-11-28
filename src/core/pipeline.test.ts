@@ -5,6 +5,7 @@ import {
   isBoardGoneError,
   isDue,
   isDueAt,
+  isUnpollableActiveBoard,
   OVERLAP_GUARD_MS,
   STALE_RUN_MS,
 } from "./pipeline";
@@ -95,6 +96,31 @@ describe("isBoardGoneError (board-retirement signal)", () => {
     expect(isBoardGoneError(new AdapterHttpError("fetch failed: timeout", undefined))).toBe(false);
     expect(isBoardGoneError(new Error("response was not valid JSON"))).toBe(false);
     expect(isBoardGoneError("nope")).toBe(false);
+  });
+});
+
+describe("isUnpollableActiveBoard (active-but-unresolved self-heal signal)", () => {
+  it("is true for an active company with no resolved board coordinates", () => {
+    // A real production shape: ats_type carried in from the CSV, slug never
+    // resolved, then flipped active by the watchlist edit UI.
+    expect(isUnpollableActiveBoard({ status: "active", atsType: "smartrecruiters", atsSlug: null })).toBe(true);
+    // Empty slug is as unpollable as null.
+    expect(isUnpollableActiveBoard({ status: "active", atsType: "greenhouse", atsSlug: "" })).toBe(true);
+    // Unknown ATS → no adapter exists, also unpollable.
+    expect(isUnpollableActiveBoard({ status: "active", atsType: "unknown", atsSlug: null })).toBe(true);
+  });
+
+  it("is false for a pollable active company", () => {
+    expect(isUnpollableActiveBoard({ status: "active", atsType: "smartrecruiters", atsSlug: "Northwind" })).toBe(false);
+    expect(isUnpollableActiveBoard({ status: "active", atsType: "workday", atsSlug: "tenant/wd5/site" })).toBe(false);
+  });
+
+  it("only speaks for active rows — resolve_failed/paused rows are handled by their own machinery", () => {
+    // A resolve_failed row already carries a null slug; that is its normal
+    // resting state and the background resolver owns it, not the poll.
+    expect(isUnpollableActiveBoard({ status: "resolve_failed", atsType: "smartrecruiters", atsSlug: null })).toBe(false);
+    expect(isUnpollableActiveBoard({ status: "paused", atsType: "unknown", atsSlug: null })).toBe(false);
+    expect(isUnpollableActiveBoard({ status: "discovered", atsType: "unknown", atsSlug: null })).toBe(false);
   });
 });
 

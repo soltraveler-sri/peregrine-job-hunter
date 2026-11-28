@@ -1,0 +1,18 @@
+{
+  "id": "gate-staffing-multi-client",
+  "strata": [
+    "gate",
+    "org-staffing"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/gate-staffing-multi-client.json",
+    "titlePattern": "^Senior Machine Learning Engineer \\(Multiple Client Openings\\)$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

@@ -8,7 +8,7 @@ import {
   type JobRecord,
 } from "@/db/schema";
 import { ensureFeedAdaptersRegistered, getFeedAdapter } from "@/adapters/index";
-import type { FeedAdapter, FeedCompanyIdentity, FeedCursor } from "@/adapters/types";
+import type { FeedAdapter, FeedCompanyIdentity, FeedCursor, FeedQuery } from "@/adapters/types";
 import {
   canonicalJobPostingDraftSchema,
   DEFAULT_SENIORITY_POLICY,
@@ -16,9 +16,20 @@ import {
   type SeniorityPolicy,
 } from "./types";
 import { fingerprintDraft } from "./fingerprint";
-import { titlePrescreen } from "./filter";
-import { normalizeCompanyName } from "./watchlist";
+import { titlePrescreen, type ContingentContext } from "./filter";
+import {
+  normalizeCompanyName,
+  companyKeyCandidates,
+  companyDomainKey,
+  staffingPlacementNote,
+  strictCompanyKey,
+  isBlockedCompany,
+  DEFAULT_COMPANY_BLOCKLIST,
+  type CompanyBlocklist,
+} from "./identity";
+import { atsTenantFromUrl, ATS_VENDOR_NAMES, employerNameFromTenant } from "./apply-url";
 import { isDueAt } from "./cadence";
+import { hasTitleTargeting, managedFeedQuery } from "./targeting";
 
 /**
  * Feed orchestration (DESIGN-V2 §5). The feeds phase of a poll run, mirroring
@@ -29,41 +40,15 @@ import { isDueAt } from "./cadence";
  * path as a board job (runPoll processes the returned newJobs). No feed-
  * specific logic downstream of ingestion (§3).
  *
+ * What each source asks for comes from the filter policy (core/targeting.ts):
+ * a managed row's query is regenerated from the live policy before every
+ * fetch, so a policy edit reaches every source on the next poll.
+ *
  * Per-source try/catch with failure backoff (the §2.4 isolation principle,
  * extended): one feed's breakage never touches boards or other feeds.
  */
 
 const INSERT_CHUNK = 40;
-
-/**
- * Default TheirStack title exclusions (job_title_not) — near-miss non-PM roles
- * and product-leadership above senior. "founding product manager" survives (no
- * excluded keyword). Editable in the Ops feed editor.
- *
- * NOTE: configured soft-exclude seniority terms are handled by the adapter,
- * not this list: general discovery excludes them and a dedicated small-company
- * pass fetches them. Adding them here would also suppress that carve-out pass.
- */
-export const DEFAULT_THEIRSTACK_TITLE_EXCLUDE = [
-  "marketing",
-  "designer",
-  "design",
-  "engineer",
-  "developer",
-  "data scientist",
-  "sales",
-  "project manager",
-  "program manager",
-  "production",
-  "director",
-  "vp",
-  "vice president",
-  "head of",
-  "chief",
-  "principal",
-  "staff",
-  "group",
-];
 
 // ---------------------------------------------------------------------------
 // Due selection
@@ -82,19 +67,23 @@ export async function selectDueFeedSources(now: Date): Promise<FeedSourceRecord[
 }
 
 // ---------------------------------------------------------------------------
-// Title prescreen (§5.3) — drop non-PM postings BEFORE any DB write
+// Title prescreen (§5.3) — drop off-target postings BEFORE any DB write
 // ---------------------------------------------------------------------------
 
 /**
  * Same title logic as the full filter (`titleMatches`): keep a posting only
  * if it matches an include term and no hardExclude term. Feeds are a
- * firehose; storing their non-PM postings has zero product value and real
+ * firehose; storing their off-target postings has zero product value and real
  * cost. The full filter still runs after insert (this is an optimization).
  */
-export function prescreenTitle(title: string, policy: FilterPolicy): boolean {
+export function prescreenTitle(
+  title: string,
+  policy: FilterPolicy,
+  context: ContingentContext = {},
+): boolean {
   // Keep only postings whose title would survive the filter's title gate —
   // identical logic to the live pipeline's prescreen (one source of truth).
-  return titlePrescreen(title, policy) === null;
+  return titlePrescreen(title, policy, context) === null;
 }
 
 // ---------------------------------------------------------------------------
@@ -114,9 +103,19 @@ interface CompanyMatch {
   boardCovered: boolean;
 }
 
-interface CompanyIndex {
-  byAtsHint: Map<string, CompanyMatch>; // `${atsType}:${atsSlug}` → match
-  byNameKey: Map<string, CompanyMatch>; // normalizeCompanyName(name) → match
+export interface CompanyIndex {
+  byAtsHint: Map<string, IndexedMatch>; // `${atsType}:${atsSlug}` → match
+  /** Registrable domain → match. Tried BEFORE the loose name key (§ identity.ts). */
+  byDomain: Map<string, IndexedMatch>;
+  byNameKey: Map<string, IndexedMatch>; // normalizeCompanyName(name) → match
+  /** Names whose strict key is registered, so a loose match can be recognised. */
+  strictKeys: Set<string>;
+}
+
+export interface IndexedMatch extends CompanyMatch {
+  origin: string;
+  /** The row's own registrable domain, when one is known. */
+  domain: string | null;
 }
 
 function isBoardCovered(status: string): boolean {
@@ -129,24 +128,69 @@ async function buildCompanyIndex(): Promise<CompanyIndex> {
     .select({
       id: companies.id,
       name: companies.name,
+      careersUrl: companies.careersUrl,
+      website: companies.website,
       atsType: companies.atsType,
       atsSlug: companies.atsSlug,
       status: companies.status,
+      origin: companies.origin,
     })
     .from(companies);
-  const byAtsHint = new Map<string, CompanyMatch>();
-  const byNameKey = new Map<string, CompanyMatch>();
+  // Watchlist rows first. Every map below is first-write-wins, so without
+  // this order, when a watchlist row and a discovered twin share a domain
+  // ("Arctic Wolf" and "Arctic Wolf Networks", both arcticwolf.com), which of
+  // them received the posting (and so whether the watchlist row's notes
+  // reached the model) would depend on storage order.
+  rows.sort((a, b) => Number(a.origin !== "watchlist") - Number(b.origin !== "watchlist"));
+  const byAtsHint = new Map<string, IndexedMatch>();
+  const byDomain = new Map<string, IndexedMatch>();
+  const byNameKey = new Map<string, IndexedMatch>();
+  const strictKeys = new Set<string>();
   for (const r of rows) {
-    const match: CompanyMatch = { id: r.id, boardCovered: isBoardCovered(r.status) };
+    const domain = companyDomainKey(r.website) ?? companyDomainKey(r.careersUrl);
+    const match: IndexedMatch = {
+      id: r.id,
+      boardCovered: isBoardCovered(r.status),
+      origin: r.origin,
+      domain,
+    };
     if (r.atsType && r.atsType !== "unknown" && r.atsSlug) {
-      byAtsHint.set(`${r.atsType}:${r.atsSlug}`, match);
+      const hint = `${r.atsType}:${r.atsSlug}`;
+      if (!byAtsHint.has(hint)) byAtsHint.set(hint, match);
     }
-    const key = normalizeCompanyName(r.name);
-    // First write wins — distinct companies with identical normalized names
-    // could collide; acceptable at this scale (§5.2 known limitation).
-    if (key && !byNameKey.has(key)) byNameKey.set(key, match);
+    // Indexed under every candidate key (the strict legacy key AND the wider
+    // suffix-stripped one), so a feed row saying "Arctic Wolf Networks"
+    // resolves to the watchlist row "Arctic Wolf" instead of spawning a
+    // duplicate discovered company whose notes are empty.
+    if (domain && !byDomain.has(domain)) byDomain.set(domain, match);
+    strictKeys.add(strictCompanyKey(r.name));
+    for (const key of companyKeyCandidates(r.name)) {
+      if (key && !byNameKey.has(key)) byNameKey.set(key, match);
+    }
   }
-  return { byAtsHint, byNameKey };
+  return { byAtsHint, byDomain, byNameKey, strictKeys };
+}
+
+/**
+ * The ATS host is never the employer. Aggregators report the ATS vendor as the
+ * company for tenant-hosted boards (a school's or a nonprofit's postings filed
+ * under "Rippling"). When the reported
+ * name IS a vendor and the apply URL names a tenant, the tenant wins, and the
+ * website is dropped so the company row never stores an ATS host as its
+ * careers URL (which would make any later re-resolution re-derive the vendor).
+ */
+export function repairAtsVendorIdentity(
+  identity: FeedCompanyIdentity,
+  postingUrl: string,
+): FeedCompanyIdentity {
+  if (!ATS_VENDOR_NAMES.has(normalizeCompanyName(identity.name))) return identity;
+  const tenant = atsTenantFromUrl(postingUrl);
+  if (!tenant) return identity;
+  return {
+    ...identity,
+    name: employerNameFromTenant(tenant.tenant),
+    website: undefined,
+  };
 }
 
 function originOf(rawUrl: string): string | null {
@@ -159,6 +203,68 @@ function originOf(rawUrl: string): string | null {
 }
 
 /**
+ * Resolve an employer against the in-memory company index, without creating
+ * anything. Pure, so the identity rules can be tested without a database.
+ * Returns null when the employer is new to us.
+ */
+export function lookupCompany(
+  identity: FeedCompanyIdentity,
+  index: CompanyIndex,
+): { companyId: string; boardCovered: boolean } | null {
+  // A loose (suffix-stripped) name match against a watchlist row. It is a
+  // guess, so it is contradicted only by a DIFFERENT known domain: "Mercury
+  // Systems" (mrcy.com) never reaches a fintech "Mercury" that has a domain of
+  // its own. A watchlist row hosted on an ATS usually has no domain to
+  // contradict with, which is how "Veeva Systems" (veeva.com) still reaches
+  // the watchlist row "Veeva" (jobs.lever.co/veeva).
+  const domain = companyDomainKey(identity.website);
+  const looseWatchlistHit = (): IndexedMatch | null => {
+    for (const nameKey of companyKeyCandidates(identity.name)) {
+      const hit = index.byNameKey.get(nameKey);
+      if (!hit || hit.origin !== "watchlist") continue;
+      if (domain && hit.domain && hit.domain !== domain) continue;
+      return hit;
+    }
+    return null;
+  };
+
+  // Domain before the loose name key: the employer's own domain is the one
+  // identity signal that is not a guess. But a domain hit on a DISCOVERED row
+  // yields to a watchlist row the name also reaches, so an old twin cannot
+  // keep capturing the employer the user actually curated.
+  if (domain) {
+    const hit = index.byDomain.get(domain);
+    if (hit) {
+      const curated = hit.origin === "watchlist" ? null : looseWatchlistHit();
+      // A name-only match never triggers the board-covered drop: if the guess
+      // is wrong, dropping would hide a real job silently, while ingesting
+      // costs at most one requisition-level duplicate.
+      if (curated) return { companyId: curated.id, boardCovered: false };
+      return { companyId: hit.id, boardCovered: hit.boardCovered };
+    }
+  }
+
+  const strict = strictCompanyKey(identity.name);
+  const exact = index.byNameKey.get(strict);
+  const loose = looseWatchlistHit();
+  if (exact && (!domain || !exact.domain || exact.domain === domain)) {
+    // An exact hit on a discovered twin still yields to the watchlist row.
+    if (exact.origin !== "watchlist" && loose && loose.id !== exact.id)
+      return { companyId: loose.id, boardCovered: false };
+    return { companyId: exact.id, boardCovered: exact.boardCovered };
+  }
+  if (loose) return { companyId: loose.id, boardCovered: false };
+  if (!domain) {
+    for (const nameKey of companyKeyCandidates(identity.name)) {
+      const hit = index.byNameKey.get(nameKey);
+      if (hit) return { companyId: hit.id, boardCovered: false };
+    }
+  }
+
+  return null;
+}
+
+/**
  * Resolve a feed posting's employer to a company id, in order (§5.2):
  *   1. ATS-hint match (atsType + atsSlug)
  *   2. normalized-name match
@@ -167,22 +273,20 @@ function originOf(rawUrl: string): string | null {
  * same (possibly just-created) row.
  */
 async function resolveFeedCompany(
-  identity: FeedCompanyIdentity,
+  rawIdentity: FeedCompanyIdentity,
   adapterId: string,
   postingUrl: string,
   now: Date,
   index: CompanyIndex,
 ): Promise<{ companyId: string; created: boolean; boardCovered: boolean }> {
+  const identity = repairAtsVendorIdentity(rawIdentity, postingUrl);
   if (identity.atsHint) {
     const hit = index.byAtsHint.get(`${identity.atsHint.atsType}:${identity.atsHint.atsSlug}`);
     if (hit) return { companyId: hit.id, created: false, boardCovered: hit.boardCovered };
   }
 
-  const nameKey = normalizeCompanyName(identity.name);
-  if (nameKey) {
-    const hit = index.byNameKey.get(nameKey);
-    if (hit) return { companyId: hit.id, created: false, boardCovered: hit.boardCovered };
-  }
+  const found = lookupCompany(identity, index);
+  if (found) return { companyId: found.companyId, created: false, boardCovered: found.boardCovered };
 
   const db = getDb();
   const careersUrl = identity.website ?? originOf(postingUrl) ?? postingUrl;
@@ -196,20 +300,32 @@ async function resolveFeedCompany(
       careersUrl,
       atsType,
       atsSlug: identity.atsHint?.atsSlug ?? null,
+      website: identity.website ?? null,
       status: "discovered",
       origin: "discovered",
       discoveredVia: adapterId,
       firstDiscoveredAt: now,
+      notes: staffingPlacementNote(identity.name),
     })
     .returning({ id: companies.id });
 
   // A just-created discovered company is never board-covered (nothing polls it
   // until a user promotes it), so its further postings this batch ingest.
-  const match: CompanyMatch = { id: created.id, boardCovered: false };
+  const createdDomain = companyDomainKey(identity.website) ?? companyDomainKey(careersUrl);
+  const match: IndexedMatch = {
+    id: created.id,
+    boardCovered: false,
+    origin: "discovered",
+    domain: createdDomain,
+  };
   if (identity.atsHint) {
     index.byAtsHint.set(`${identity.atsHint.atsType}:${identity.atsHint.atsSlug}`, match);
   }
-  if (nameKey) index.byNameKey.set(nameKey, match);
+  if (createdDomain && !index.byDomain.has(createdDomain)) index.byDomain.set(createdDomain, match);
+  index.strictKeys.add(strictCompanyKey(identity.name));
+  for (const key of companyKeyCandidates(identity.name)) {
+    if (key && !index.byNameKey.has(key)) index.byNameKey.set(key, match);
+  }
   return { companyId: created.id, created: true, boardCovered: false };
 }
 
@@ -220,6 +336,8 @@ async function resolveFeedCompany(
 export interface FeedPollResult {
   postingsSeen: number;
   prescreenDropped: number;
+  /** Postings dropped because the employer is on the blocklist. */
+  blockedDropped: number;
   /** Postings skipped because they belong to a board-polled watchlist company. */
   boardDeduped: number;
   discoveredCompanies: number;
@@ -235,11 +353,13 @@ export async function pollFeedSource(
   policy: FilterPolicy,
   now: Date,
   seniorityPolicy: SeniorityPolicy = DEFAULT_SENIORITY_POLICY,
+  blocklist: CompanyBlocklist = DEFAULT_COMPANY_BLOCKLIST,
 ): Promise<FeedPollResult> {
   const db = getDb();
   const result: FeedPollResult = {
     postingsSeen: 0,
     prescreenDropped: 0,
+    blockedDropped: 0,
     boardDeduped: 0,
     discoveredCompanies: 0,
     jobsNew: 0,
@@ -271,6 +391,9 @@ export async function pollFeedSource(
     {
       filterPolicy: policy,
       seniorityPolicy,
+      // A blocked employer's posting would be bought and then dropped, so the
+      // blocklist's domains go into the query instead.
+      blockedDomains: [...new Set(blocklist.domains ?? [])],
     },
   );
   result.postingsSeen = postings.length;
@@ -290,8 +413,27 @@ export async function pollFeedSource(
 
       // Prescreen BEFORE resolving/creating any company or job (§5.3): a
       // non-matching posting must not spawn a discovered company.
-      if (!prescreenTitle(posting.draft.title, policy)) {
+      if (
+        !prescreenTitle(posting.draft.title, policy, {
+          employmentType: posting.draft.employmentType,
+          descriptionHtml: posting.draft.descriptionHtml,
+        })
+      ) {
         result.prescreenDropped += 1;
+        continue;
+      }
+
+      // Blocked-employer drop, BEFORE company resolution: a blocked employer
+      // must neither spawn a discovered company nor spend an enrichment call.
+      // The check runs on the repaired identity so an ATS-vendor
+      // misattribution cannot smuggle a blocked employer through.
+      if (
+        isBlockedCompany(
+          repairAtsVendorIdentity(posting.company, posting.draft.applyUrl),
+          blocklist,
+        )
+      ) {
+        result.blockedDropped += 1;
         continue;
       }
 
@@ -351,9 +493,11 @@ export async function pollFeedSource(
           compMin: draft.compMin,
           compMax: draft.compMax,
           compCurrency: draft.compCurrency,
+          compPeriod: draft.compPeriod ?? null,
           descriptionHtml: draft.descriptionHtml,
           applyUrl: draft.applyUrl,
           postedAt: draft.postedAt ? new Date(draft.postedAt) : null,
+          postedAtPrecision: draft.postedAtPrecision ?? null,
           raw: draft.raw,
         })),
       )
@@ -373,6 +517,8 @@ export async function pollFeedSource(
 export interface RunFeedsOptions {
   policy: FilterPolicy;
   seniorityPolicy?: SeniorityPolicy;
+  /** Deterministic employer blocklist, applied before company resolution. */
+  blocklist?: CompanyBlocklist;
   now: Date;
   /** Absolute Date.now() deadline; remaining due feeds skip to the next tick (§5.1). */
   deadlineMs: number;
@@ -388,6 +534,31 @@ export interface RunFeedsSummary {
   newJobs: JobRecord[];
   /** Feed-source id carried in the companyId slot, prefixed "feed:" (§4.2). */
   errors: Array<{ companyId: string; message: string }>;
+}
+
+/** Adapters that bill per posting returned; only these are recorded in the credit ledger. */
+const PAID_FEED_KINDS = new Set(["theirstack"]);
+
+/**
+ * Why a due source is not fetched this cycle, or null to fetch it. Pure.
+ * A paid source with no title targeting would buy the whole firehose, and a
+ * managed source with none has nothing to ask for (the policy names no
+ * titles yet); a page-reading board with no pages has nothing to read.
+ */
+export function feedSkipReason(source: Pick<FeedSourceRecord, "kind" | "query">): string | null {
+  const query = source.query ?? ({ titles: [] } as FeedQuery);
+  if ((PAID_FEED_KINDS.has(source.kind) || query.managed) && !hasTitleTargeting(query)) return "no_titles_configured";
+  if (source.kind === "remoterocketship" && !(query.pages?.length ?? 0)) return "no_pages_configured";
+  return null;
+}
+
+/**
+ * The query a source runs with: a managed row's query regenerated from the
+ * live policy, or a hand-edited row's stored query unchanged. Pure.
+ */
+export function effectiveFeedQuery(source: Pick<FeedSourceRecord, "kind" | "query">, policy: FilterPolicy): FeedQuery {
+  if (!source.query?.managed) return source.query;
+  return managedFeedQuery(source.kind, policy, source.query) ?? source.query;
 }
 
 export async function runFeeds(options: RunFeedsOptions): Promise<RunFeedsSummary> {
@@ -406,8 +577,16 @@ export async function runFeeds(options: RunFeedsOptions): Promise<RunFeedsSummar
   const due = await selectDueFeedSources(options.now);
   summary.feedsDue = due.length;
 
-  for (const source of due) {
+  for (const stored of due) {
     if (Date.now() > options.deadlineMs) break; // budget consumed — next tick
+
+    // A managed row follows the live policy. The regenerated query is written
+    // back so the dashboard shows what is actually asked for.
+    const query = effectiveFeedQuery(stored, options.policy);
+    if (JSON.stringify(query) !== JSON.stringify(stored.query)) {
+      await db.update(feedSources).set({ query }).where(eq(feedSources.id, stored.id));
+    }
+    const source: FeedSourceRecord = { ...stored, query };
 
     const adapter = getFeedAdapter(source.kind);
     if (!adapter) {
@@ -422,6 +601,11 @@ export async function runFeeds(options: RunFeedsOptions): Promise<RunFeedsSummar
       );
       continue;
     }
+    const skipped = feedSkipReason(source);
+    if (skipped) {
+      console.log(JSON.stringify({ at: "pollFeed", kind: source.kind, source: source.displayName, skipped }));
+      continue;
+    }
 
     const fetchedAt = new Date();
     try {
@@ -431,6 +615,7 @@ export async function runFeeds(options: RunFeedsOptions): Promise<RunFeedsSummar
         options.policy,
         options.now,
         options.seniorityPolicy ?? DEFAULT_SENIORITY_POLICY,
+        options.blocklist ?? DEFAULT_COMPANY_BLOCKLIST,
       );
       summary.feedsPolled += 1;
       summary.jobsSeenFeed += r.postingsSeen;
@@ -448,12 +633,24 @@ export async function runFeeds(options: RunFeedsOptions): Promise<RunFeedsSummar
         })
         .where(eq(feedSources.id, source.id));
 
+      // One credit per posting RETURNED, which is every posting seen: the
+      // prescreen runs after purchase. Only paid adapters are recorded.
+      if (PAID_FEED_KINDS.has(source.kind)) {
+        const { recordFeedCredits } = await import("./settings");
+        await recordFeedCredits(source.id, r.postingsSeen, fetchedAt).catch((error) =>
+          console.error(`credit ledger write failed: ${error instanceof Error ? error.message : error}`),
+        );
+      }
+
       console.log(
         JSON.stringify({
           at: "pollFeed",
           kind: source.kind,
+          source: source.displayName,
+          sourceId: source.id,
           seen: r.postingsSeen,
           dropped: r.prescreenDropped,
+          blockedDropped: r.blockedDropped,
           boardDeduped: r.boardDeduped,
           new: r.jobsNew,
           discovered: r.discoveredCompanies,
@@ -480,153 +677,162 @@ export async function runFeeds(options: RunFeedsOptions): Promise<RunFeedsSummar
 }
 
 // ---------------------------------------------------------------------------
-// Seeding
+// Seeding and policy sync
 // ---------------------------------------------------------------------------
 
-/**
- * Seed one TheirStack feed source (idempotent). Enabled only if a key is
- * present — without it the source exists (visible/disabled in ops) but is
- * never polled. Query titles snapshot the current filter policy's includes;
- * users can edit them later in the UI (V2-3).
- */
-/** Display name for the watchlist-target TheirStack pass (keyed on, not `kind`). */
-export const THEIRSTACK_WATCHLIST_DISPLAY_NAME = "TheirStack — Watchlist onsite";
+export const THEIRSTACK_GENERAL_DISPLAY_NAME = "TheirStack";
+export const THEIRSTACK_WATCHLIST_DISPLAY_NAME = "TheirStack — Watchlist";
+export const JOBICY_DISPLAY_NAME = "Jobicy";
+export const HIRINGCAFE_DISPLAY_NAME = "hiring.cafe";
+export const REMOTE_ROCKETSHIP_DISPLAY_NAME = "Remote Rocketship";
+
+export interface FeedSeed {
+  kind: string;
+  displayName: string;
+  intervalMinutes: number;
+  /** Spend and schedule fields; the targeting fields come from the policy. */
+  base: Partial<FeedQuery>;
+  /** Whether the row starts enabled, given what is configured. */
+  enabled: (context: { hasTheirStackKey: boolean; query: FeedQuery }) => boolean;
+}
 
 /**
- * Seed the watchlist-target TheirStack pass (idempotent). Reaches user-chosen
- * companies we can't board-poll (resolve_failed) via `company_name_or`, across
- * every workplace type. Its company list is filled live at fetch time (targetWatchlist),
- * so it needs no maintenance as the watchlist changes. Enabled only with a key.
+ * The sources a fresh install gets, every one a managed row whose targeting
+ * follows the filter policy:
+ *
+ *  - TheirStack, general discovery: 1 credit per posting returned, so it is
+ *    enabled only with THEIRSTACK_API_KEY. Polled 4-hourly: the
+ *    discovered_at cursor spans the gap so nothing is missed, and fewer
+ *    cycles means fewer credits.
+ *  - TheirStack, watchlist target: the same titles at the watchlist
+ *    companies no board adapter can poll (resolve_failed), filled live at
+ *    fetch time. Enabled only with the key.
+ *  - Jobicy: a free, no-auth, sanctioned public API of remote jobs. Enabled.
+ *  - hiring.cafe: unofficial and access-gated (DESIGN-V2 §8). Always seeded
+ *    disabled; a user enables it consciously once access is confirmed.
+ *  - Remote Rocketship: a free remote board read from category pages the
+ *    policy names (`sourcing.remoteRocketshipPages`). Enabled only once pages
+ *    are configured.
  */
-export async function seedTheirStackWatchlistFeedSource(): Promise<{ seeded: boolean }> {
-  const db = getDb();
-  const { getEnv } = await import("@/env");
-  const existing = await db
-    .select({ id: feedSources.id })
-    .from(feedSources)
-    .where(eq(feedSources.displayName, THEIRSTACK_WATCHLIST_DISPLAY_NAME))
-    .limit(1);
-  if (existing.length > 0) return { seeded: false };
-
-  await db.insert(feedSources).values({
+export const FEED_SEEDS: FeedSeed[] = [
+  {
+    kind: "theirstack",
+    displayName: THEIRSTACK_GENERAL_DISPLAY_NAME,
+    intervalMinutes: 240,
+    base: { titles: [], creditBudget: 15, maxAgeDays: 2, onsiteBackfill: false },
+    enabled: ({ hasTheirStackKey }) => hasTheirStackKey,
+  },
+  {
     kind: "theirstack",
     displayName: THEIRSTACK_WATCHLIST_DISPLAY_NAME,
-    enabled: Boolean(getEnv().THEIRSTACK_API_KEY),
     intervalMinutes: 360,
-    query: {
-      titles: ["product manager", "associate product manager", "product owner", "apm"],
-      titleExclude: DEFAULT_THEIRSTACK_TITLE_EXCLUDE,
-      countryCodes: ["US"],
-      targetWatchlist: true,
-      creditBudget: 10,
-      maxAgeDays: 3,
-    },
-  });
-  return { seeded: true };
+    base: { titles: [], targetWatchlist: true, creditBudget: 10, maxAgeDays: 3 },
+    enabled: ({ hasTheirStackKey }) => hasTheirStackKey,
+  },
+  {
+    kind: "jobicy",
+    displayName: JOBICY_DISPLAY_NAME,
+    intervalMinutes: 240,
+    base: { titles: [], maxAgeDays: 2 },
+    enabled: () => true,
+  },
+  {
+    kind: "hiringcafe",
+    displayName: HIRINGCAFE_DISPLAY_NAME,
+    intervalMinutes: 240,
+    base: { titles: [], maxAgeDays: 2 },
+    enabled: () => false,
+  },
+  {
+    kind: "remoterocketship",
+    displayName: REMOTE_ROCKETSHIP_DISPLAY_NAME,
+    intervalMinutes: 240,
+    base: { titles: [], maxAgeDays: 3 },
+    enabled: ({ query }) => (query.pages?.length ?? 0) > 0,
+  },
+];
+
+/** The managed query a seed starts with, for this policy. Pure. */
+export function seedQuery(seed: FeedSeed, policy: FilterPolicy): FeedQuery {
+  return managedFeedQuery(seed.kind, policy, seed.base) ?? { titles: [], ...seed.base };
 }
 
-export async function seedTheirStackFeedSource(): Promise<{ seeded: boolean }> {
+/**
+ * Seed the default feed sources (idempotent, keyed on display name). An
+ * existing row keeps its own interval, enabled flag and query.
+ */
+export async function seedFeedSources(policy?: FilterPolicy): Promise<{ seeded: string[] }> {
   const db = getDb();
   const { getEnv } = await import("@/env");
-  const { getFilterPolicy } = await import("./settings");
-
-  const existing = await db
-    .select({ id: feedSources.id })
-    .from(feedSources)
-    .where(eq(feedSources.kind, "theirstack"))
-    .limit(1);
-  if (existing.length > 0) return { seeded: false };
-
-  const policy = await getFilterPolicy();
-  await db.insert(feedSources).values({
-    kind: "theirstack",
-    displayName: "TheirStack",
-    enabled: Boolean(getEnv().THEIRSTACK_API_KEY),
-    // Poll 4-hourly: the discovered_at cursor spans the gap so nothing is
-    // missed, and fewer cycles means fewer credits (1 credit / job returned).
-    intervalMinutes: 240,
-    query: {
-      titles: policy.title.include,
-      // Near-misses + leadership (> senior, except "founding …") we never want
-      // to pay a credit to fetch. Founding roles pass (no excluded keyword).
-      titleExclude: DEFAULT_THEIRSTACK_TITLE_EXCLUDE,
-      countryCodes: ["US"],
-      // The tech-company gate: LinkedIn industry V2 ids for software/IT/internet
-      // (Software Dev, IT Services, Tech·Info·Internet, Internet Publishing,
-      // Computer&Network Security, Data Infra, Mobile SW). Verified 2026-07-06.
-      industryIds: [4, 5, 6, 19, 9, 10, 11],
-      creditBudget: 15,
-      onsiteBackfill: false, // remote + hybrid only; onsite is opt-in
-      maxAgeDays: 2,
-    },
-  });
-  return { seeded: true };
+  const effectivePolicy = policy ?? (await (await import("./settings")).getFilterPolicy());
+  const hasTheirStackKey = Boolean(getEnv().THEIRSTACK_API_KEY);
+  const present = new Set(
+    (await db.select({ displayName: feedSources.displayName }).from(feedSources)).map((row) => row.displayName),
+  );
+  const seeded: string[] = [];
+  for (const seed of FEED_SEEDS) {
+    if (present.has(seed.displayName)) continue;
+    const query = seedQuery(seed, effectivePolicy);
+    await db.insert(feedSources).values({
+      kind: seed.kind,
+      displayName: seed.displayName,
+      enabled: seed.enabled({ hasTheirStackKey, query }),
+      intervalMinutes: seed.intervalMinutes,
+      query,
+    });
+    seeded.push(seed.displayName);
+  }
+  return { seeded };
 }
 
 /**
- * Seed the Jobicy feed source (idempotent), ENABLED by default — it is a free,
- * no-auth, sanctioned public API, so running it incurs no cost and needs no
- * user provisioning (the opposite of TheirStack/hiring.cafe). This is the
- * first live source that reaches beyond the watchlist. Generous 4h interval:
- * Jobicy's inventory turns over slowly and the staleness gate (§5.6) catches
- * anything older than the ingest ceiling, so there is no value in polling hard.
+ * What a policy sync does to one row, or null to leave it alone. Pure.
+ * Hand-edited (unmanaged) rows are never touched. A Remote Rocketship row is
+ * enabled when its pages go from none to some, and disabled when they go back
+ * to none; otherwise the enabled flag is the user's.
  */
-export async function seedJobicyFeedSource(): Promise<{ seeded: boolean }> {
-  const db = getDb();
-  const { getFilterPolicy } = await import("./settings");
-
-  const existing = await db
-    .select({ id: feedSources.id })
-    .from(feedSources)
-    .where(eq(feedSources.kind, "jobicy"))
-    .limit(1);
-  if (existing.length > 0) return { seeded: false };
-
-  const policy = await getFilterPolicy();
-  await db.insert(feedSources).values({
-    kind: "jobicy",
-    displayName: "Jobicy",
-    enabled: true, // free + no-auth → safe to run by default
-    intervalMinutes: 240,
-    query: {
-      titles: policy.title.include,
-      countryCodes: ["US"],
-      remote: true,
-      maxAgeDays: 2,
-    },
-  });
-  return { seeded: true };
+export function planFeedSync(
+  row: Pick<FeedSourceRecord, "kind" | "query" | "enabled">,
+  policy: FilterPolicy,
+): { query: FeedQuery; enabled: boolean } | null {
+  if (!row.query?.managed) return null;
+  const query = managedFeedQuery(row.kind, policy, row.query);
+  if (!query) return null;
+  let enabled = row.enabled;
+  if (row.kind === "remoterocketship") {
+    const had = (row.query.pages?.length ?? 0) > 0;
+    const has = (query.pages?.length ?? 0) > 0;
+    if (!had && has) enabled = true;
+    if (had && !has) enabled = false;
+  }
+  if (JSON.stringify(query) === JSON.stringify(row.query) && enabled === row.enabled) return null;
+  return { query, enabled };
 }
 
 /**
- * Seed the hiring.cafe feed source (idempotent), ALWAYS disabled by default
- * (DESIGN-V2 §8): its search endpoint is unofficial and currently gated (401),
- * so a user must consciously enable it in the UI after
- * access is confirmed. Generous interval (≥4h) for politeness when it ever runs.
+ * Regenerate every managed feed row's targeting from the filter policy
+ * (idempotent; spend, schedule and cursor fields are kept). Run after the
+ * policy changes; runFeeds also regenerates at poll time, so a missed sync
+ * only delays what the dashboard shows. Returns the display names updated.
  */
-export async function seedHiringCafeFeedSource(): Promise<{ seeded: boolean }> {
+export async function syncFeedQueriesFromPolicy(policy?: FilterPolicy): Promise<{ updated: string[] }> {
   const db = getDb();
-  const { getFilterPolicy } = await import("./settings");
-
-  const existing = await db
-    .select({ id: feedSources.id })
-    .from(feedSources)
-    .where(eq(feedSources.kind, "hiringcafe"))
-    .limit(1);
-  if (existing.length > 0) return { seeded: false };
-
-  const policy = await getFilterPolicy();
-  await db.insert(feedSources).values({
-    kind: "hiringcafe",
-    displayName: "hiring.cafe",
-    enabled: false, // unofficial + gated — never auto-enabled
-    intervalMinutes: 240,
-    query: {
-      titles: policy.title.include,
-      countryCodes: ["US"],
-      remote: true,
-      maxAgeDays: 2,
-    },
-  });
-  return { seeded: true };
+  const effectivePolicy = policy ?? (await (await import("./settings")).getFilterPolicy());
+  const rows = await db
+    .select({
+      id: feedSources.id,
+      kind: feedSources.kind,
+      displayName: feedSources.displayName,
+      enabled: feedSources.enabled,
+      query: feedSources.query,
+    })
+    .from(feedSources);
+  const updated: string[] = [];
+  for (const row of rows) {
+    const plan = planFeedSync(row, effectivePolicy);
+    if (!plan) continue;
+    await db.update(feedSources).set(plan).where(eq(feedSources.id, row.id));
+    updated.push(row.displayName);
+  }
+  return { updated };
 }

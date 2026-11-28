@@ -11,13 +11,14 @@ import { mapHeadersDeterministic, normalizeHeader, remapRecords } from "./csv-ma
  * normalized NAME or normalized CAREERS URL matches an existing company.
  * Existing rows are never updated by import — UI edits (tier, tags, pause)
  * are the operator's and must survive re-uploads.
+ *
+ * The name normalizer now lives in core/identity.ts and strips a much wider
+ * suffix set, so "Arctic Wolf Networks" resolves to the watchlist row "Arctic
+ * Wolf" and its recorded layoff note reaches the scoring model. Re-exported
+ * here so existing importers keep resolving.
  */
-export function normalizeCompanyName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/\b(inc|llc|ltd|corp|co|labs|hq)\.?$/g, "")
-    .replace(/[^a-z0-9]/g, "");
-}
+export { normalizeCompanyName } from "./identity";
+import { normalizeCompanyName } from "./identity";
 
 export function normalizeCareersUrl(url: string): string {
   return url
@@ -28,16 +29,16 @@ export function normalizeCareersUrl(url: string): string {
 }
 
 /**
- * Watchlist CSV ingestion (DESIGN.md §11). Used by scripts/seed-watchlist.ts
+ * Watchlist CSV ingestion (docs/history/DESIGN.md §11). Used by scripts/seed-watchlist.ts
  * now and by the dashboard bulk import in PR-6.
  *
  * CSV columns: name,careers_url,tier,industry_tags,stage,notes with optional
- * ats_type,ats_slug. Rows that don't carry their own ats_type/ats_slug go
+ * ats_type,ats_slug,owner. Rows that don't carry their own ats_type/ats_slug go
  * through the ATS resolver (§5.2); resolver misses are inserted with
  * status=resolve_failed for manual review in the UI.
  */
 
-const watchlistRowSchema = z.object({
+export const watchlistRowSchema = z.object({
   name: z.string().min(1),
   careers_url: z.url(),
   tier: z.enum(COMPANY_TIERS).default("B"),
@@ -50,6 +51,11 @@ const watchlistRowSchema = z.object({
     .transform((v) => (v === "" ? null : v)),
   ats_slug: z
     .string()
+    .default("")
+    .transform((v) => (v === "" ? null : v)),
+  /** The operator's ownership override; empty leaves it to the model. */
+  owner: z
+    .union([z.enum(["independent", "public", "pe_lean_cut", "pe_other", "unknown"]), z.literal("")])
     .default("")
     .transform((v) => (v === "" ? null : v)),
 });
@@ -220,6 +226,7 @@ export async function ingestWatchlistCsv(
           .filter(Boolean),
         stage: row.stage || null,
         notes: row.notes || null,
+        owner: row.owner,
         status: hasAts ? "active" : "resolve_failed",
       })
       .returning({ id: companies.id });

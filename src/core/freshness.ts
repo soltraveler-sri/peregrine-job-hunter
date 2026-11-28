@@ -20,6 +20,13 @@ export interface JobAgeInput {
   postedAt: Date | null;
   /** When the row entered our DB — only meaningful AFTER a baseline exists. */
   firstSeenAt: Date;
+  /**
+   * "day" when the source gave a bare calendar date, so `postedAt` is that
+   * day's midnight and the true time is somewhere in the following 24 hours.
+   * "unknown" when the date is an estimate from relative text ("Posted 3
+   * Days Ago", Workday), which can be a day or more off.
+   */
+  postedAtPrecision?: "day" | "exact" | "unknown" | null;
 }
 
 export interface AgeContext {
@@ -38,7 +45,18 @@ export interface AgeContext {
  * onboarded board's back-catalog is grounded silently instead of flooding.
  */
 export function effectivePostedAt(job: JobAgeInput, ctx: AgeContext): Date | null {
-  if (job.postedAt) return job.postedAt;
+  if (job.postedAt) {
+    if (job.postedAtPrecision !== "day" && job.postedAtPrecision !== "unknown") return job.postedAt;
+    // A bare calendar date means the posting happened somewhere in that day's
+    // 24 hours, and midnight is the WORST case. Measuring from midnight added
+    // up to a full day of phantom age, which is what demoted a TheirStack 9 and
+    // six 8s to digest the moment they were captured on the following UTC day.
+    // Take the latest time the date permits, bounded by when we actually saw
+    // the row so the pipeline can never claim a posting is newer than its own
+    // first sighting.
+    const endOfDay = new Date(job.postedAt.getTime() + 24 * HOUR_MS - 1);
+    return endOfDay < job.firstSeenAt ? endOfDay : job.firstSeenAt;
+  }
   if (ctx.isBaselinePoll) return null;
   return job.firstSeenAt;
 }
@@ -77,5 +95,22 @@ export function classifyJobFreshness(
   ctx: AgeContext,
 ): JobFreshness {
   const effectiveAt = effectivePostedAt(job, ctx);
-  return { effectiveAt, verdict: ageVerdict(effectiveAt, now, policy) };
+  const verdict = ageVerdict(effectiveAt, now, policy);
+  // An estimated date on a row first seen
+  // late (a new search term, a corrected tenant, a company added after its
+  // baseline) used to make the row stale on arrival, so it was never scored.
+  // Such a row is now scored for one ingest window from first sight, as
+  // "aging": digest only, because its own date says it is not new, so it can
+  // never fire an instant alert. A baseline poll keeps grounding the
+  // back-catalog, and an estimate that reads fresh stays fresh.
+  if (
+    verdict === "stale" &&
+    job.postedAtPrecision === "unknown" &&
+    job.postedAt &&
+    !ctx.isBaselinePoll &&
+    ageVerdict(job.firstSeenAt, now, policy) !== "stale"
+  ) {
+    return { effectiveAt, verdict: "aging" };
+  }
+  return { effectiveAt, verdict };
 }

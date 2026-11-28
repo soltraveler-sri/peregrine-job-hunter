@@ -24,7 +24,7 @@ export const metadata = { title: "Peregrine — Watchlist" };
 export const dynamic = "force-dynamic";
 
 /**
- * Watchlist (DESIGN.md §10.1): companies table with inline edit, the
+ * Watchlist (docs/history/DESIGN.md §10.1): companies table with inline edit, the
  * resolver-backed add flow, bulk CSV import, and the resolve_failed review
  * queue with manual entry + re-probe.
  */
@@ -56,7 +56,7 @@ export default async function WatchlistPage({
   const poll = await getPollHealth();
   const [importReport, schedule] = await Promise.all([getImportReport(), getPollSchedule()]);
   // The report is information, never a gate: whenever one is present, the bulk
-  // import disclosure defaults open so the operator can run another import
+  // import disclosure defaults open so the user can run another import
   // immediately instead of finding the form re-collapsed behind the report.
   const importView = importReportView(importReport, now);
 
@@ -109,7 +109,7 @@ export default async function WatchlistPage({
 
   // The add-company flow is an occasional action (V6.75 §F) — keep it collapsed
   // so the register is the immediate focus, but auto-open it right after a
-  // related add/poll action so the operator lands on the relevant form. A stale
+  // related add/poll action so the user lands on the relevant form. A stale
   // import report does NOT force it open (the inner bulk section still
   // pre-expands via importView.formOpen once the panel is opened).
   const addOpen = Boolean(
@@ -132,7 +132,7 @@ export default async function WatchlistPage({
             ]),
           ),
           "counts.by_tier": Object.fromEntries(
-            ["A", "B"].map((tier) => [
+            ["A", "B", "W"].map((tier) => [
               tier,
               rows.filter((row) => row.company.tier === tier).length,
             ]),
@@ -185,6 +185,7 @@ export default async function WatchlistPage({
             >
               <option value="A">Tier A · 10m</option>
               <option value="B">Tier B · 60m</option>
+              <option value="W">Tier W · 4h</option>
             </select>
             <Button type="submit" variant="primary">
               Resolve →
@@ -366,6 +367,7 @@ export default async function WatchlistPage({
                         >
                           <option value="A">Tier A · 10m</option>
                           <option value="B">Tier B · 60m</option>
+                          <option value="W">Tier W · 4h</option>
                         </select>
                         <Button type="submit" variant="ghost">
                           Promote

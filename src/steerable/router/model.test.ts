@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createServerRegistry } from "@/steerable/registry.server";
 
@@ -92,6 +93,48 @@ describe("Haiku intent router", () => {
         },
       ],
     });
+  });
+
+  it("routes through the OpenAI classifier slot without a schema-compile failure", async () => {
+    // 2026-07-29 regression: every steering turn on a gpt-* classifier died
+    // inside zodResponseFormat ("Zod field at `properties/actions` uses
+    // `.optional()`...") before a request was ever sent. A fake client still
+    // compiles the real schema, so this covers the failure the operator saw.
+    const parse = vi.fn<(input: Record<string, unknown>) => Promise<unknown>>(async () => ({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            parsed: {
+              routeClass: "single_action",
+              actions: [
+                {
+                  id: "tracker.create_application",
+                  paramsJson: JSON.stringify({ title: "PM", company: "Acme", status: "applied" }),
+                },
+              ],
+              readTools: null,
+              answer: null,
+              clarification: null,
+              refusal: null,
+              escalationReason: null,
+            },
+          },
+        },
+      ],
+      usage: { prompt_tokens: 90, completion_tokens: 20 },
+    }));
+    const openAiClient = { chat: { completions: { parse } } } as unknown as OpenAI;
+
+    const route = await routeWithModel("track my Acme PM application", context(), {
+      openAiClient,
+      models: { classifier: "gpt-5.6-terra", enrichment: "gpt-5.6-terra", agent: "claude-test" },
+    });
+
+    expect(route).toMatchObject({ routeClass: "single_action", source: "model" });
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(parse.mock.calls[0][0]).toMatchObject({ model: "gpt-5.6-terra" });
+    expect(mocks.recordUsage).toHaveBeenCalledWith("agent", "gpt-5.6-terra", 90, 20);
   });
 
   it("fails legibly without constructing or calling a model when the cap is exhausted", async () => {

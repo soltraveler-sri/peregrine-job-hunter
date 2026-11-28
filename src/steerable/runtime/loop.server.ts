@@ -11,7 +11,7 @@ import {
   resolveLlmConfig,
   thinkingConfig,
 } from "@/llm/model-config";
-import { requireEnv } from "@/env";
+import { getEnv, requireEnv } from "@/env";
 import { recordUsage } from "@/llm/caps";
 import { DbActionLedger } from "@/steerable/ledger";
 import {
@@ -24,6 +24,27 @@ import { getLiveSurfacePromptFragment } from "@/steerable/surface-prompt";
 import { executeActionProposal, type EmitSteeringEvent } from "./execution.server";
 
 export const DEFAULT_LOOP_MAX_ITERATIONS = 40;
+
+const SINGLE_STEP_STILL_WORKS =
+  "single-step requests still work, and your Claude Code can drive Peregrine via the repo's skills.";
+
+/**
+ * Why the multi-step loop cannot run with this agent model, or null when it
+ * can. The loop is Anthropic-wire-format throughout (tool_use / tool_result
+ * blocks, adaptive thinking, streaming keep-alive), so it needs an Anthropic
+ * API model and ANTHROPIC_API_KEY. The other steering calls (router, answer
+ * synthesis) run on any provider, the claude-cli one included.
+ */
+export function loopUnavailableMessage(agentModel: string): string | null {
+  const provider = providerForModel(agentModel);
+  if (provider === "openai" || provider === "claude-cli") {
+    return `Multi-step steering runs on the Anthropic API only; LLM_AGENT_MODEL is "${agentModel}". Set LLM_AGENT_MODEL to a claude-* API model and ANTHROPIC_API_KEY to use it; ${SINGLE_STEP_STILL_WORKS}`;
+  }
+  if (!getEnv().ANTHROPIC_API_KEY) {
+    return `Multi-step steering needs ANTHROPIC_API_KEY; ${SINGLE_STEP_STILL_WORKS}`;
+  }
+  return null;
+}
 export const DEFAULT_LOOP_TIME_BUDGET_MS = 240_000;
 export const LOOP_MAX_TOKENS = 64_000;
 
@@ -51,16 +72,9 @@ export async function runWorkflowLoop(options: WorkflowLoopOptions): Promise<voi
   const now = options.now ?? Date.now;
   const startedAt = now();
   const models = options.models ?? (await getLlmModels());
-  if (!options.client && providerForModel(models.agent) === "openai") {
-    // The tool-use agent loop is Anthropic-wire-format throughout (tool_use /
-    // tool_result blocks, adaptive thinking, streaming keep-alive). OpenAI
-    // models power every other slot (enrichment, classifier, router,
-    // synthesis); porting this loop is deliberate future work, not a
-    // config toggle — fail loudly rather than half-run.
-    emit({
-      type: "error",
-      message: `The steering agent requires an Anthropic model; LLM_AGENT_MODEL is set to "${models.agent}". Set LLM_AGENT_MODEL to a claude-* model (enrichment and classification may still use OpenAI models).`,
-    });
+  const unavailable = options.client ? null : loopUnavailableMessage(models.agent);
+  if (unavailable) {
+    emit({ type: "error", message: unavailable });
     return;
   }
   const client =
@@ -147,7 +161,7 @@ export async function runWorkflowLoop(options: WorkflowLoopOptions): Promise<voi
     totalOut += response.usage.output_tokens;
     await recordUsage(
       "agent",
-      models.enrichment,
+      models.agent,
       response.usage.input_tokens,
       response.usage.output_tokens,
       { countCalls: 1 },
@@ -365,7 +379,7 @@ export function buildLoopPrompt(
   ]
     .filter(Boolean)
     .join("\n\n");
-  return `# LIVE FACTS (authoritative; inspect first)\n${JSON.stringify({ surfaceId, facts: facts ?? {} }, null, 2)}\n\n# WORKFLOW RULES\nComplete the operator's request using only the supplied registry-derived tools. Provider tool names are a reversible wire form of registry capability IDs: replace every "." with "__" (for example, "watchlist.add_company" is called as "watchlist__add_company"). The supplied tool definitions use these wire names; call them exactly. You have a generous workflow budget of ${Math.round(DEFAULT_LOOP_TIME_BUDGET_MS / 1000)} seconds and up to ${DEFAULT_LOOP_MAX_ITERATIONS} iterations. Use parallel tool calls aggressively: issue MANY tool calls per turn and process entire lists, including dozens of items, within one workflow. Do not artificially split work into small batches or ask permission between batches. Read once, then write in bulk: for example, call watchlist__list_companies once, then batch every needed add in as few turns as possible. Read before writing when identity or current state is uncertain. Clarify ONLY when genuinely required parameters are missing; when the operator has already confirmed an approach in the conversation, proceed without re-asking. Every action is independently authorized by policy; a denied tool result is authoritative and must not be bypassed. When work is complete, report one consolidated summary of what was added, skipped, and failed rather than narrating each item.\n\n# DECLARATION GUIDANCE\n${guidance}`;
+  return `# LIVE FACTS (authoritative; inspect first)\n${JSON.stringify({ surfaceId, facts: facts ?? {} }, null, 2)}\n\n# WORKFLOW RULES\nComplete the user's request using only the supplied registry-derived tools. Provider tool names are a reversible wire form of registry capability IDs: replace every "." with "__" (for example, "watchlist.add_company" is called as "watchlist__add_company"). The supplied tool definitions use these wire names; call them exactly. You have a generous workflow budget of ${Math.round(DEFAULT_LOOP_TIME_BUDGET_MS / 1000)} seconds and up to ${DEFAULT_LOOP_MAX_ITERATIONS} iterations. Use parallel tool calls aggressively: issue MANY tool calls per turn and process entire lists, including dozens of items, within one workflow. Do not artificially split work into small batches or ask permission between batches. Read once, then write in bulk: for example, call watchlist__list_companies once, then batch every needed add in as few turns as possible. Read before writing when identity or current state is uncertain. Clarify ONLY when genuinely required parameters are missing; when the user has already confirmed an approach in the conversation, proceed without re-asking. Every action is independently authorized by policy; a denied tool result is authoritative and must not be bypassed. When work is complete, report one consolidated summary of what was added, skipped, and failed rather than narrating each item.\n\n# DECLARATION GUIDANCE\n${guidance}`;
 }
 
 function loopBudgetMessage(timeBudgetMs: number): string {

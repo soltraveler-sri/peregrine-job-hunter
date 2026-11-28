@@ -2,7 +2,7 @@ import type { PolicyOverride } from "@steerable/core";
 
 /**
  * Peregrine is a single-operator personal instrument; see
- * STEERABLE_INTEGRATION.md §5 for the creative-tool posture rationale.
+ * docs/history/STEERABLE_INTEGRATION.md §5 for the creative-tool posture rationale.
  */
 export const STEERING_POSTURE = "creative-tool" as const;
 

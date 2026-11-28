@@ -8,7 +8,7 @@ import { breezyAdapter } from "@/adapters/breezy";
 import { smartrecruitersAdapter } from "@/adapters/smartrecruiters";
 import type { BoardAdapter } from "@/adapters/types";
 import { applyRules } from "./normalize";
-import { DEFAULT_FILTER_POLICY } from "./types";
+import { ILLUSTRATIVE_POLICY } from "./testing/policies";
 
 /**
  * Hand-labeled subset (PR-2): ~30 fixture jobs labeled with the expected
@@ -67,7 +67,7 @@ describe("rules normalization against hand labels", () => {
     (_name, label) => {
       const raw = findRaw(label.ats, label.slug, label.jobId);
       const draft = adapters[label.ats].normalize(raw, company);
-      const outcome = applyRules(draft, DEFAULT_FILTER_POLICY);
+      const outcome = applyRules(draft, ILLUSTRATIVE_POLICY);
 
       if (label.expect.classifierNeeded) {
         expect(outcome.conclusive).toBe(false);

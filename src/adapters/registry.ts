@@ -1,7 +1,7 @@
 import type { AtsType, BoardAdapter } from "./types";
 
 /**
- * Adapter registry (DESIGN.md §5). Adding an ATS = one new adapter file +
+ * Adapter registry (docs/history/DESIGN.md §5). Adding an ATS = one new adapter file +
  * one `register` call here. Nothing else in the system changes.
  *
  * PR-1 ships the registry empty; PR-2 registers greenhouse/lever/ashby.

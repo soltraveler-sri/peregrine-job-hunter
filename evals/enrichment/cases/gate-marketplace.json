@@ -1,0 +1,18 @@
+{
+  "id": "gate-marketplace",
+  "strata": [
+    "gate",
+    "org-marketplace"
+  ],
+  "personas": [
+    "example"
+  ],
+  "source": {
+    "kind": "synthetic",
+    "fixture": "evals/enrichment/cases/synthetic/gate-marketplace.json",
+    "titlePattern": "^Freelance Machine Learning Engineer - Remote Projects$"
+  },
+  "expectedExtractions": {
+    "companyScale": "midsize"
+  }
+}

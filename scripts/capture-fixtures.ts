@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { USER_AGENT } from "@/adapters/http";
 
 /**
- * PR-2 Step 0 — capture live board JSON as fixtures (DESIGN.md §15).
+ * Capture live board JSON as test fixtures (docs/history/DESIGN.md §15).
  *
  * Boards chosen for variety: explicit-remote, city-only, hybrid-signal, and
  * (Ashby) published compensation. Responses are committed verbatim except
@@ -33,7 +33,7 @@ function endpointFor(ats: string, slug: string): string {
     case "lever":
       return `https://api.lever.co/v0/postings/${slug}?mode=json`;
     case "ashby":
-      // NOTE: DESIGN.md §5.1 lists POST for Ashby; live behavior (2026-06-11)
+      // NOTE: docs/history/DESIGN.md §5.1 lists POST for Ashby; live behavior (2026-06-11)
       // is 401 on POST, 200 on this GET variant. Live response wins.
       return `https://api.ashbyhq.com/posting-api/job-board/${slug}?includeCompensation=true`;
     default:

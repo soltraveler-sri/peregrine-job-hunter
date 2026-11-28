@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import { ensureAdaptersRegistered, getAdapter } from "@/adapters/index";
 import { AdapterHttpError, PollBudgetExceededError } from "@/adapters/http";
+import type { FetchHints } from "@/adapters/types";
 import {
   canonicalJobPostingDraftSchema,
   type FilterPolicy,
@@ -19,6 +20,7 @@ import type { RouteFreshness } from "./routing";
 import { classifyJobFreshness, HOUR_MS } from "./freshness";
 import { runBackfill } from "./backfill";
 import { runFeeds } from "./feeds";
+import { workdaySearchTerms } from "./targeting";
 import { fingerprintDraft } from "./fingerprint";
 import {
   TIER_INTERVAL_MINUTES,
@@ -31,12 +33,25 @@ import {
   isDue,
 } from "./cadence";
 import { normalizeJob, type ClassifyFn } from "./normalize";
-import { applyFilter, titlePrescreen } from "./filter";
-import { getFilterPolicy, getFreshnessPolicy, getSeniorityPolicy } from "./settings";
+import { applyFilter, titleMayPass, titlePrescreen } from "./filter";
+import { blockedCompanyReason, normalizeReqTitle, requisitionKey, type CompanyBlocklist } from "./identity";
+import { detectEmploymentTerms } from "./employment-terms";
+import { isEmployerBoardUrl } from "./apply-url";
+import {
+  getCompanyBlocklist,
+  getDedupeWindowDays,
+  getFilterPolicy,
+  getFreshnessPolicy,
+  getSeniorityPolicy,
+} from "./settings";
 import { pLimit } from "./concurrency";
+import { BODY_HOLD_HOURS, bodyRule, hasDescriptionText, LAZY_DESCRIPTION_ADAPTERS } from "./body-rule";
+
+export { BODY_HOLD_HOURS, bodyRule, hasDescriptionText, LAZY_DESCRIPTION_ADAPTERS };
+export type { BodyRule } from "./body-rule";
 
 /**
- * Poll orchestrator (DESIGN.md §8). Provider-blind; per-company error
+ * Poll orchestrator (docs/history/DESIGN.md §8). Provider-blind; per-company error
  * isolation (§2.4); bounded concurrency (§2.7); duration-budget aware
  * (§2.6). Kept HTTP-free so the smoke loop and scripts/replay.ts can invoke
  * stages directly.
@@ -99,13 +114,17 @@ export interface CompanyPollResult {
   jobsNew: number;
   jobsClosed: number;
   newJobs: JobRecord[];
+  /** Stored rows that received a body this poll. */
+  descriptionsBackfilled: number;
   warnings: string[];
   error?: string;
 }
 
+
 export async function pollCompany(
   company: CompanyRecord,
   deadlineMs?: number,
+  options: { policy?: FilterPolicy } = {},
 ): Promise<CompanyPollResult> {
   const db = getDb();
   const result: CompanyPollResult = {
@@ -115,6 +134,7 @@ export async function pollCompany(
     jobsNew: 0,
     jobsClosed: 0,
     newJobs: [],
+    descriptionsBackfilled: 0,
     warnings: [],
   };
 
@@ -124,7 +144,29 @@ export async function pollCompany(
     return result;
   }
 
-  const rawPostings = await adapter.fetchPostings(company, deadlineMs); // throws → caller catches
+  // A lazy-description board is told which
+  // titles could pass and which stored rows still lack a body, so its capped
+  // detail calls go where a posting would otherwise reach the judge empty.
+  let hints: FetchHints | undefined;
+  if (LAZY_DESCRIPTION_ADAPTERS.has(adapter.id)) {
+    const stored = await db
+      .select({
+        applyUrl: jobs.applyUrl,
+        hasDescription: sql<boolean>`${jobs.descriptionHtml} <> ''`,
+        firstSeenAt: jobs.firstSeenAt,
+      })
+      .from(jobs)
+      .where(and(eq(jobs.companyId, company.id), isNull(jobs.closedAt)));
+    hints = {
+      wantsDetail: options.policy ? (title) => titleMayPass(title, options.policy!) : undefined,
+      searchTerms: options.policy ? workdaySearchTerms(options.policy) : undefined,
+      stored: new Map(
+        stored.map((row) => [row.applyUrl, { hasDescription: row.hasDescription, firstSeenAt: row.firstSeenAt.getTime() }]),
+      ),
+    };
+  }
+
+  const rawPostings = await adapter.fetchPostings(company, deadlineMs, hints); // throws → caller catches
   result.jobsSeen = rawPostings.length;
 
   // Normalize every posting; one malformed posting never sinks the board.
@@ -172,9 +214,11 @@ export async function pollCompany(
           compMin: draft.compMin,
           compMax: draft.compMax,
           compCurrency: draft.compCurrency,
+          compPeriod: draft.compPeriod ?? null,
           descriptionHtml: draft.descriptionHtml,
           applyUrl: draft.applyUrl,
           postedAt: draft.postedAt ? new Date(draft.postedAt) : null,
+          postedAtPrecision: draft.postedAtPrecision ?? null,
           raw: draft.raw,
         })),
       )
@@ -182,6 +226,60 @@ export async function pollCompany(
       .returning();
     result.newJobs.push(...inserted);
     result.jobsNew += inserted.length;
+  }
+
+  // A body that arrived for a row stored without one is written
+  // onto it (inserts never update). A row held as `awaiting_description` is
+  // re-queued; one already scored on its title alone keeps its score until
+  // the one-time re-score (scripts/rescore-empty-descriptions-2026-09-25.ts).
+  const insertedFingerprints = new Set(result.newJobs.map((job) => job.fingerprint));
+  const described = drafts.filter(
+    ({ fingerprint, draft }) => !insertedFingerprints.has(fingerprint) && draft.descriptionHtml.trim() !== "",
+  );
+  if (described.length > 0) {
+    const empty = await db
+      .select({ id: jobs.id, fingerprint: jobs.fingerprint, filterOutcome: jobs.filterOutcome })
+      .from(jobs)
+      .where(and(inArray(jobs.fingerprint, described.map((d) => d.fingerprint)), eq(jobs.descriptionHtml, "")));
+    const byFingerprint = new Map(described.map((d) => [d.fingerprint, d.draft]));
+    for (const row of empty) {
+      const draft = byFingerprint.get(row.fingerprint)!;
+      const requeue = row.filterOutcome === "awaiting_description";
+      const [updated] = await db
+        .update(jobs)
+        .set({
+          descriptionHtml: draft.descriptionHtml,
+          ...(draft.postedAt && draft.postedAtPrecision === "day"
+            ? { postedAt: new Date(draft.postedAt), postedAtPrecision: "day" as const }
+            : {}),
+          ...(draft.employmentType !== "unknown" ? { employmentType: draft.employmentType } : {}),
+          ...(requeue ? { filterOutcome: null, filterFlags: [] } : {}),
+        })
+        .where(eq(jobs.id, row.id))
+        .returning();
+      result.descriptionsBackfilled += 1;
+      if (requeue && updated) result.newJobs.push(updated);
+    }
+  }
+
+  // A row held past BODY_HOLD_HOURS without a body is re-queued
+  // and scored on its title (`no_body`), so a hold always ends.
+  if (LAZY_DESCRIPTION_ADAPTERS.has(adapter.id)) {
+    const cutoff = new Date(Date.now() - BODY_HOLD_HOURS * HOUR_MS);
+    const expired = await db
+      .update(jobs)
+      .set({ filterOutcome: null, filterFlags: [] })
+      .where(
+        and(
+          eq(jobs.companyId, company.id),
+          isNull(jobs.closedAt),
+          eq(jobs.filterOutcome, "awaiting_description"),
+          eq(jobs.descriptionHtml, ""),
+          sql`${jobs.firstSeenAt} < ${cutoff.toISOString()}`,
+        ),
+      )
+      .returning();
+    result.newJobs.push(...expired);
   }
 
   // Closed-job detection: open fingerprints for this company absent from
@@ -238,13 +336,24 @@ export interface EnrichmentContext {
    * was false on a company's first poll).
    */
   freshness?: RouteFreshness;
+  /**
+   * Absolute epoch ms after which no model call may START: a call begun later could run past the function's 300 s limit.
+   * The hook then leaves the row `passed` and unscored for the backfill.
+   */
+  modelDeadlineMs?: number;
+  /** The employer board's apply URL, when this aggregator copy is `live_on_board`. */
+  boardApplyUrl?: string;
 }
-export type EnrichmentHook = (ctx: EnrichmentContext) => Promise<{ llmCalled: boolean }>;
+export type EnrichmentHook = (ctx: EnrichmentContext) => Promise<{ llmCalled: boolean; deferred?: boolean }>;
 const noopEnrichment: EnrichmentHook = async () => ({ llmCalled: false });
 
 export interface ProcessNewJobOptions {
   policy: FilterPolicy;
   freshnessPolicy: FreshnessPolicy;
+  /** Employers dropped before any model call (2026-09). */
+  blocklist: CompanyBlocklist;
+  /** How far back a requisition key counts as the same opening (2026-09). */
+  dedupeWindowDays: number;
   classify: ClassifyFn | undefined;
   enrich: EnrichmentHook;
   now: Date;
@@ -255,15 +364,25 @@ export interface ProcessNewJobOptions {
    * are never baseline (their query is age-bounded and carries postedAt).
    */
   isBaselinePoll: boolean;
+  /** See EnrichmentContext.modelDeadlineMs. */
+  modelDeadlineMs?: number;
 }
 
 /**
- * Policy variant for watchlist-target companies: an unlisted-US-state onsite
- * role (default `otherUs` → ineligible) becomes `soft` so it passes the filter
- * and can be escalated when it's a genuine PM role with a sub-5-year bar. US-only
- * is preserved — `nonUs` and per-state settings are unchanged.
+ * The filter policy a posting from this company is judged under. With
+ * `location.watchlistRelaxOtherUs` on, a watchlist company (one the user chose)
+ * has its unlisted-US-state on-site or hybrid roles (`otherUs`, when
+ * `ineligible`) read as `soft`, so they pass the filter and reach the scorer.
+ * `nonUs` and the per-state settings are unchanged. Off by default, and every
+ * other company always uses the policy as configured. Exported so the poll
+ * dry run applies the same per-company policy as a real poll.
  */
-function watchlistTargetPolicy(policy: FilterPolicy): FilterPolicy {
+export function companyFilterPolicy(
+  policy: FilterPolicy,
+  origin: string | null | undefined,
+): FilterPolicy {
+  if (origin !== "watchlist") return policy;
+  if (!policy.location.watchlistRelaxOtherUs) return policy;
   if (policy.location.otherUs !== "ineligible") return policy;
   return { ...policy, location: { ...policy.location, otherUs: "soft" } };
 }
@@ -275,11 +394,26 @@ export async function processNewJob(
   const { policy, freshnessPolicy, classify, enrich, now, isBaselinePoll } = opts;
   const db = getDb();
 
-  // Deterministic title gate BEFORE normalization (DESIGN.md §7): a job rejected
+  const body = bodyRule(job, now);
+
+  // Deterministic title gate BEFORE normalization (docs/history/DESIGN.md §7): a job rejected
   // on title can never pass, regardless of location, so we skip the location
-  // classifier entirely. This is the dominant classifier-cost saver — in prod
-  // ~97% of classifier calls were spent on jobs that then failed on title.
-  const titleReject = titlePrescreen(job.title, policy);
+  // classifier entirely. This is the dominant classifier-cost saver: most
+  // postings on a board fail on title, and none of them should spend a call.
+  const titleReject = titlePrescreen(job.title, policy, {
+    employmentType: job.employmentType,
+    descriptionHtml: job.descriptionHtml,
+  });
+  // A contingent-only title (one admitted only
+  // with contract or part-time evidence) whose part-time evidence may be in the body it does not have yet
+  // waits for that body instead of becoming a permanent `title_mismatch`.
+  if (titleReject === "title_mismatch" && body === "hold" && titleMayPass(job.title, policy)) {
+    await db
+      .update(jobs)
+      .set({ filterOutcome: "awaiting_description", filterFlags: [] })
+      .where(eq(jobs.id, job.id));
+    return { outcome: "awaiting_description", classifierUsed: false, enrichmentCalled: false };
+  }
   if (titleReject) {
     await db
       .update(jobs)
@@ -296,7 +430,11 @@ export async function processNewJob(
   // stops a newly-onboarded board's months-old back-catalog from flooding the
   // alerts on its first poll.
   const { effectiveAt, verdict } = classifyJobFreshness(
-    { postedAt: job.postedAt, firstSeenAt: job.firstSeenAt },
+    {
+      postedAt: job.postedAt,
+      firstSeenAt: job.firstSeenAt,
+      postedAtPrecision: job.postedAtPrecision,
+    },
     now,
     freshnessPolicy,
     { isBaselinePoll },
@@ -309,18 +447,112 @@ export async function processNewJob(
     return { outcome: "stale", classifierUsed: false, enrichmentCalled: false };
   }
 
-  // Watchlist-target companies are operator-chosen, so an ONSITE US role at one
-  // — which would otherwise map to `otherUs` → ineligible → dropped in an
-  // unlisted state — is still worth surfacing (it can then reach enrichment and
-  // the PM escalation rule). Non-US stays blocked: `nonUs` and the title guard
-  // are untouched. Only applies when the company's origin is 'watchlist'.
+  // A board that fetches bodies lazily fills
+  // this row on a later poll, which re-queues it; until then it waits, visible
+  // as its own outcome. Only such a board's row waits, and only for
+  // BODY_HOLD_HOURS; any other bodiless posting is scored with `no_body`.
+  if (body === "hold") {
+    await db
+      .update(jobs)
+      .set({ filterOutcome: "awaiting_description", filterFlags: [] })
+      .where(eq(jobs.id, job.id));
+    return { outcome: "awaiting_description", classifierUsed: false, enrichmentCalled: false };
+  }
+
+  // The company row: its origin selects the per-company filter policy
+  // (companyFilterPolicy), and its name and site feed the blocklist and the
+  // requisition key below.
   const [companyRow] = await db
-    .select({ origin: companies.origin })
+    .select({
+      origin: companies.origin,
+      name: companies.name,
+      careersUrl: companies.careersUrl,
+      website: companies.website,
+    })
     .from(companies)
     .where(eq(companies.id, job.companyId))
     .limit(1);
-  const effectivePolicy =
-    companyRow?.origin === "watchlist" ? watchlistTargetPolicy(policy) : policy;
+
+  // Deterministic employer blocklist, BEFORE the classifier and enrichment.
+  // The feed path drops blocked employers at ingestion, but a company can also
+  // arrive by promotion or by CSV, so the check runs here too.
+  const blockedReason = companyRow
+    ? blockedCompanyReason(
+        { name: companyRow.name, website: companyRow.website ?? companyRow.careersUrl },
+        opts.blocklist,
+      )
+    : null;
+  if (blockedReason) {
+    await db
+      .update(jobs)
+      .set({ filterOutcome: "blocked_company", filterFlags: [`blocked:${blockedReason}`] })
+      .where(eq(jobs.id, job.id));
+    return { outcome: "blocked_company", classifierUsed: false, enrichmentCalled: false };
+  }
+
+  // Requisition-level dedupe, also BEFORE any model call. The fingerprint keys
+  // on the apply URL, so one requisition listed under four LinkedIn URLs became
+  // four job rows, four enrichment calls and four Slack sends inside ten
+  // seconds. This is the coarser identity that collapses them.
+  const reqKey = companyRow ? requisitionKey(companyRow.name, job.title, job) : "";
+  let confirmsUnverified: string[] = [];
+  let liveOnBoard = false;
+  let boardApplyUrl: string | undefined;
+  if (reqKey) {
+    const decision = await decideRequisition(job, reqKey, now, opts.dedupeWindowDays);
+    if (decision.kind === "duplicate") {
+      await db
+        .update(jobs)
+        .set({
+          reqKey,
+          duplicateOfJobId: decision.of,
+          filterOutcome: "duplicate",
+          filterFlags: [],
+        })
+        .where(eq(jobs.id, job.id));
+      return { outcome: "duplicate", classifierUsed: false, enrichmentCalled: false };
+    }
+    confirmsUnverified = decision.kind === "confirms" ? decision.supersedes : [];
+    await db.update(jobs).set({ reqKey }).where(eq(jobs.id, job.id));
+    // An aggregator copy of a
+    // requisition the employer's own board still lists open. The board rows
+    // predate requisition keys (null key) and sit outside the merge window,
+    // so the sibling lookup above never saw them and the copy was scored as
+    // unverified. The board poll is the proof of life the cap asks for.
+    if (companyRow && !isEmployerBoardUrl(job.applyUrl)) {
+      // A lookup failure costs the flag, never the row.
+      const twin = await findOpenBoardTwin(job, companyRow.name, reqKey).catch(() => null);
+      if (twin) {
+        liveOnBoard = true;
+        boardApplyUrl = twin.applyUrl;
+        if (!twin.reqKey) await db.update(jobs).set({ reqKey }).where(eq(jobs.id, twin.id));
+      }
+    }
+    if (confirmsUnverified.length > 0) {
+      // The employer's own board now backs a requisition that was only ever
+      // seen on an aggregator. This copy becomes the canonical one and is
+      // scored on its merits, so a confirmed requisition can earn the instant
+      // alert the aggregator copy was vetoed from. The aggregator copies point
+      // at it, and any not yet digested are withdrawn from the next digest so
+      // the user does not see the same opening twice.
+      await db
+        .update(jobs)
+        .set({ duplicateOfJobId: job.id })
+        .where(inArray(jobs.id, confirmsUnverified));
+      await db
+        .update(jobs)
+        .set({ route: "none" })
+        .where(
+          and(
+            inArray(jobs.id, confirmsUnverified),
+            eq(jobs.route, "digest"),
+            eq(jobs.status, "new"),
+          ),
+        );
+    }
+  }
+
+  const effectivePolicy = companyFilterPolicy(policy, companyRow?.origin);
 
   const normalization = await normalizeJob(
     {
@@ -328,6 +560,7 @@ export async function processNewJob(
       locations: job.locations,
       descriptionHtml: job.descriptionHtml,
       workplaceType: job.workplaceType,
+      compCurrency: job.compCurrency,
     },
     effectivePolicy,
     classify,
@@ -338,9 +571,29 @@ export async function processNewJob(
       title: job.title,
       employmentType: job.employmentType,
       locationEligibility: normalization.locationEligibility,
+      descriptionHtml: job.descriptionHtml,
+      // The source's own structured arrangement, never the location rules'
+      // inference: the prescreen drops on it, and a city-listed remote seat
+      // read as on-site would be a silent loss.
+      workplaceType: job.workplaceType,
     },
     effectivePolicy,
   );
+
+  // Deterministic evidence for the scorer: stated hours and contract wording
+  // (evidence only; the scorer's reading decides `contractOrTemp` and
+  // `hoursPerWeek`), board confirmation, and a posting judged on its title
+  // because no body exists or will arrive.
+  const evidenceFlags = [
+    ...detectEmploymentTerms({
+      title: job.title,
+      descriptionHtml: job.descriptionHtml,
+      employmentType: job.employmentType,
+    }),
+    ...(confirmsUnverified.length > 0 ? ["confirmed_on_board"] : []),
+    ...(liveOnBoard ? ["live_on_board"] : []),
+    ...(body === "no_body" ? ["no_body"] : []),
+  ];
 
   await db
     .update(jobs)
@@ -351,7 +604,10 @@ export async function processNewJob(
       normalizationConfidence: normalization.confidence,
       normalizationRule: normalization.rule,
       filterOutcome: filter.outcome,
-      filterFlags: filter.flags,
+      // The rules' location observations ride along as evidence for the model:
+      // "both a US and a non-US option were listed" and "the body states a
+      // residency requirement" are facts the eligibility verdict discards.
+      filterFlags: [...filter.flags, ...normalization.locationFlags, ...evidenceFlags],
     })
     .where(eq(jobs.id, job.id));
 
@@ -360,7 +616,7 @@ export async function processNewJob(
     const enriched = await enrich({
       job,
       locationEligibility: normalization.locationEligibility,
-      flags: filter.flags,
+      flags: [...filter.flags, ...normalization.locationFlags, ...evidenceFlags],
       // effectiveAt is non-null whenever verdict !== "stale". Pass the instant
       // ceiling so an "aging" posting (within the ingest window but past the
       // instant window) is scored but can only ever route to digest (§5.6).
@@ -369,6 +625,8 @@ export async function processNewJob(
         now,
         maxInstantAgeMs: freshnessPolicy.instantMaxAgeHours * HOUR_MS,
       },
+      modelDeadlineMs: opts.modelDeadlineMs,
+      boardApplyUrl,
     });
     enrichmentCalled = enriched.llmCalled;
   }
@@ -378,6 +636,206 @@ export async function processNewJob(
     classifierUsed: normalization.classifierUsed,
     enrichmentCalled,
   };
+}
+
+/**
+ * Write requisition keys for a whole batch BEFORE any row in it is processed.
+ *
+ * The key used to be written only when a row was processed, so two copies of
+ * one requisition inserted in the same batch (identical `first_seen_at`, to the
+ * millisecond) could each fail to see the other, depending on which had the
+ * smaller id. That was the IRIS pattern the key was built for, and twelve days
+ * after the fix it had let fourteen requisitions through with two to five
+ * copies each. With every key written up front, each row sees its siblings.
+ */
+export async function assignRequisitionKeys(batch: JobRecord[]): Promise<void> {
+  if (batch.length === 0) return;
+  const db = getDb();
+  const companyIds = [...new Set(batch.map((job) => job.companyId))];
+  const rows = await db
+    .select({ id: companies.id, name: companies.name })
+    .from(companies)
+    .where(inArray(companies.id, companyIds));
+  const names = new Map(rows.map((row) => [row.id, row.name]));
+  for (const job of batch) {
+    const name = names.get(job.companyId);
+    const key = name ? requisitionKey(name, job.title, job) : "";
+    if (key) await db.update(jobs).set({ reqKey: key }).where(eq(jobs.id, job.id));
+  }
+}
+
+export type RequisitionDecision =
+  | { kind: "new" }
+  | { kind: "duplicate"; of: string }
+  | { kind: "confirms"; supersedes: string[] };
+
+/**
+ * Whether this row is a new requisition, a copy of one already here, or the
+ * employer-board confirmation of one previously seen only on an aggregator.
+ *
+ * The canonical copy is the one an employer board backs, then the earliest,
+ * then the smallest id, so the winner never depends on processing order and a
+ * LinkedIn mirror cannot beat the Lever posting it mirrors.
+ */
+async function decideRequisition(
+  job: JobRecord,
+  reqKey: string,
+  now: Date,
+  dedupeWindowDays: number,
+): Promise<RequisitionDecision> {
+  const db = getDb();
+  const windowStart = new Date(now.getTime() - dedupeWindowDays * 24 * HOUR_MS);
+  const siblings = await db
+    .select({
+      id: jobs.id,
+      applyUrl: jobs.applyUrl,
+      firstSeenAt: jobs.firstSeenAt,
+      filterOutcome: jobs.filterOutcome,
+    })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.reqKey, reqKey),
+        sql`${jobs.id} <> ${job.id}`,
+        sql`${jobs.firstSeenAt} >= ${windowStart.toISOString()}`,
+      ),
+    );
+  return requisitionDecision(
+    { id: job.id, applyUrl: job.applyUrl, firstSeenAt: job.firstSeenAt },
+    siblings,
+  );
+}
+
+/**
+ * The open employer-board row for this aggregator copy's requisition, or null.
+ * Two steps, because a company can hold a thousand open rows
+ * (Workday tenants) and a query returning every body is the kind of large
+ * Neon HTTP response that fails: first the light columns, narrowed to board
+ * URLs whose title normalizes the same; then bodies only for those, since the
+ * requisition key's contingent bucket reads the body.
+ */
+export async function findOpenBoardTwin(
+  job: Pick<JobRecord, "id" | "companyId" | "firstSeenAt">,
+  companyName: string,
+  reqKey: string,
+): Promise<{ id: string; reqKey: string | null; applyUrl: string } | null> {
+  if (!reqKey) return null;
+  const db = getDb();
+  const light = await db
+    .select({ id: jobs.id, title: jobs.title, applyUrl: jobs.applyUrl, reqKey: jobs.reqKey })
+    .from(jobs)
+    .where(and(eq(jobs.companyId, job.companyId), isNull(jobs.closedAt), sql`${jobs.id} <> ${job.id}`));
+  const title = reqKey.split("::")[1];
+  const candidates = light.filter(
+    (row) =>
+      isEmployerBoardUrl(row.applyUrl) &&
+      (row.reqKey ? row.reqKey === reqKey : normalizeReqTitle(row.title, companyName).replace(/\s+/g, "-") === title),
+  );
+  if (candidates.length === 0) return null;
+  const full = await db
+    .select({
+      id: jobs.id,
+      title: jobs.title,
+      applyUrl: jobs.applyUrl,
+      reqKey: jobs.reqKey,
+      descriptionHtml: jobs.descriptionHtml,
+      compMin: jobs.compMin,
+      compMax: jobs.compMax,
+      firstSeenAt: jobs.firstSeenAt,
+    })
+    .from(jobs)
+    .where(inArray(jobs.id, candidates.slice(0, 20).map((row) => row.id)));
+  return openBoardTwin(reqKey, companyName, full, job.firstSeenAt);
+}
+
+
+/** How far before the copy's first sighting a board row may have appeared and still be its twin. */
+export const BOARD_TWIN_WINDOW_DAYS = 30;
+
+/**
+ * The open employer-board row that is the same requisition as an aggregator
+ * copy, or null. The key is always
+ * recomputed from the board row (company, title and contingent bucket; a
+ * stored key could have been written from a title alone), and the board row
+ * must have appeared within BOARD_TWIN_WINDOW_DAYS of the copy, so an older
+ * requisition with the same title never vouches for a new copy. Of several,
+ * the board row first seen nearest the copy wins.
+ */
+export function openBoardTwin<
+  T extends {
+    id: string;
+    title: string;
+    applyUrl: string;
+    reqKey: string | null;
+    descriptionHtml?: string | null;
+    compMin?: number | null;
+    compMax?: number | null;
+    firstSeenAt?: Date | null;
+  },
+>(reqKey: string, companyName: string, openRows: T[], copyFirstSeenAt?: Date | null): T | null {
+  if (!reqKey) return null;
+  const earliest = copyFirstSeenAt ? copyFirstSeenAt.getTime() - BOARD_TWIN_WINDOW_DAYS * 24 * HOUR_MS : null;
+  const matches = openRows.filter(
+    (row) =>
+      isEmployerBoardUrl(row.applyUrl) &&
+      requisitionKey(companyName, row.title, row) === reqKey &&
+      (earliest === null || (row.firstSeenAt != null && row.firstSeenAt.getTime() >= earliest)),
+  );
+  if (!copyFirstSeenAt) return matches[0] ?? null;
+  const distance = (row: T) => Math.abs((row.firstSeenAt?.getTime() ?? 0) - copyFirstSeenAt.getTime());
+  return [...matches].sort((a, b) => distance(a) - distance(b))[0] ?? null;
+}
+
+export interface RequisitionSibling {
+  id: string;
+  applyUrl: string;
+  firstSeenAt: Date;
+  filterOutcome: string | null;
+}
+
+/**
+ * The pure half of `decideRequisition`, so the rules can be tested without a
+ * database. `siblings` are the other rows sharing the requisition key inside
+ * the merge window.
+ */
+export function requisitionDecision(
+  self: { id: string; applyUrl: string; firstSeenAt: Date },
+  siblings: RequisitionSibling[],
+): RequisitionDecision {
+  const live = siblings.filter((s) => s.filterOutcome !== "duplicate");
+  if (live.length === 0) return { kind: "new" };
+
+  const onBoard = isEmployerBoardUrl(self.applyUrl);
+  const scored = live.filter((s) => s.filterOutcome === "passed");
+  if (scored.length > 0) {
+    if (onBoard && scored.every((s) => !isEmployerBoardUrl(s.applyUrl))) {
+      return { kind: "confirms", supersedes: scored.map((s) => s.id) };
+    }
+    const first = [...scored].sort(compareCanonical)[0];
+    return { kind: "duplicate", of: first.id };
+  }
+
+  // Nothing scored yet: siblings from this same batch, still unprocessed.
+  // Only rows from this batch window count: a row left unprocessed by a crash
+  // days ago must not hold every later copy of its requisition hostage.
+  const pending = live.filter(
+    (s) =>
+      s.filterOutcome === null &&
+      Math.abs(s.firstSeenAt.getTime() - self.firstSeenAt.getTime()) < HOUR_MS,
+  );
+  const best = [...pending, self].sort(compareCanonical)[0];
+  return best.id === self.id ? { kind: "new" } : { kind: "duplicate", of: best.id };
+}
+
+function compareCanonical(
+  a: { id: string; applyUrl: string; firstSeenAt: Date },
+  b: { id: string; applyUrl: string; firstSeenAt: Date },
+): number {
+  const board = Number(!isEmployerBoardUrl(a.applyUrl)) - Number(!isEmployerBoardUrl(b.applyUrl));
+  if (board !== 0) return board;
+  const time = a.firstSeenAt.getTime() - b.firstSeenAt.getTime();
+  if (time !== 0) return time;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +860,38 @@ export interface PollRunSummary {
   backfilledClassifications: number;
   errors: Array<{ companyId: string; message: string }>;
   outOfBudget: boolean;
+  /** Feed jobs left for the next run when the loop deadline hit. */
+  feedJobsDeferred?: number;
+}
+
+/**
+ * A deadline on the feed-job loop.
+ * Model calls may take 120 s each inside a 300 s function, and the loop had no
+ * deadline check, so a poll that enriched several jobs could be killed mid-row.
+ * Work not started by this point waits for the next run, which picks it up
+ * before its own new jobs.
+ */
+export const FEED_JOB_DEADLINE_MS = 240_000;
+
+/**
+ * No model call starts after this point in a poll:
+ * the function limit is 300 s and one enrichment call may take up to
+ * MODEL_CALL_TIMEOUT_MS (120 s), so a call started later could be killed
+ * mid-flight. A row reached after it stays `passed` and unscored, and the
+ * next poll's backfill scores it.
+ */
+export const MODEL_CALL_DEADLINE_MS = 170_000;
+
+/**
+ * The order feed jobs are processed in: oldest first, stable within equal
+ * timestamps, so when the deadline defers work it is the newest postings that
+ * wait for the next run (their freshness window is the longest).
+ */
+export function orderFeedQueue<T extends { firstSeenAt: Date }>(queue: T[]): T[] {
+  return [...queue]
+    .map((job, index) => ({ job, index }))
+    .sort((a, b) => a.job.firstSeenAt.getTime() - b.job.firstSeenAt.getTime() || a.index - b.index)
+    .map((entry) => entry.job);
 }
 
 export interface RunPollOptions {
@@ -422,6 +912,22 @@ export function isBoardGoneError(error: unknown): boolean {
   return error instanceof AdapterHttpError && (error.status === 404 || error.status === 410);
 }
 
+/**
+ * True when an ACTIVE company can never be board-polled because it carries no
+ * resolved board coordinates: an unknown ATS (no adapter exists) or a null/empty
+ * slug (every board adapter keys off atsSlug). Such a row is a data contradiction
+ * — an operator flipping an unresolved company to active (via the watchlist edit
+ * UI / the `watchlist.update_company` Steerable action, neither of which checks
+ * pollability) is the usual cause. Left alone it throws on every tick, and
+ * because the failure is NOT a definitive 404/410 the board-gone retire never
+ * fires — so consecutiveFailures pins at the flagged threshold and the daily
+ * check reports "degraded" forever. The poll routes it back to the resolve queue
+ * instead (see pollAndPersist), where the background resolver re-attempts it.
+ */
+export function isUnpollableActiveBoard(company: Pick<CompanyRecord, "status" | "atsType" | "atsSlug">): boolean {
+  return company.status === "active" && (company.atsType === "unknown" || !company.atsSlug);
+}
+
 /** Append the auto-pause reason to a company's notes, preserving any existing text. */
 function boardGoneNote(message: string, at: Date, existing: string | null): string {
   const line = `[auto-paused ${at.toISOString().slice(0, 10)}] board unreachable (${message.slice(
@@ -434,11 +940,15 @@ function boardGoneNote(message: string, at: Date, existing: string | null): stri
 export interface PollPersistContext {
   policy: FilterPolicy;
   freshnessPolicy: FreshnessPolicy;
+  blocklist: CompanyBlocklist;
+  dedupeWindowDays: number;
   classify?: ClassifyFn;
   enrich: EnrichmentHook;
   now: Date;
   /** Absolute epoch ms after which a heavy adapter should yield (see fetchPostings). */
   deadlineMs?: number;
+  /** Absolute epoch ms after which no model call starts (MODEL_CALL_DEADLINE_MS). */
+  modelDeadlineMs?: number;
 }
 
 export interface PollPersistResult {
@@ -473,24 +983,53 @@ export async function pollAndPersist(
 ): Promise<PollPersistResult> {
   const db = getDb();
   const polledAt = new Date();
+
+  // Self-heal an active-but-unpollable row (no resolved board coordinates)
+  // BEFORE spending a poll on it. Route it back to the resolve queue and re-arm
+  // the background resolver (resolveAttempts → 0) instead of throwing every tick
+  // and pinning consecutiveFailures at the flagged threshold forever — the
+  // "was never pollable" analogue of the board-gone retire below. Not counted as
+  // a failure or an outage: the row simply wasn't ready to poll.
+  if (isUnpollableActiveBoard(company)) {
+    await db
+      .update(companies)
+      .set({ status: "resolve_failed", resolveAttempts: 0, lastPolledAt: polledAt })
+      .where(eq(companies.id, company.id));
+    console.warn(
+      JSON.stringify({ at: "pollCompany", company: company.name, requeued: "unresolved_board" }),
+    );
+    return {
+      polled: false,
+      jobsSeen: 0,
+      jobsNew: 0,
+      jobsClosed: 0,
+      llmCallsClassifier: 0,
+      llmCallsEnrichment: 0,
+    };
+  }
+
   // First successful poll of this company → baseline. firstSeenAt is "now" for
   // its entire back-catalog, so missing-postedAt jobs read as unknown-age and
   // are grounded silently rather than flooding (§5.6).
   const isBaselinePoll = company.lastSuccessAt === null;
   try {
-    const result = await pollCompany(company, ctx.deadlineMs);
+    const result = await pollCompany(company, ctx.deadlineMs, { policy: ctx.policy });
     if (result.error) throw new Error(result.error);
 
     let llmCallsClassifier = 0;
     let llmCallsEnrichment = 0;
+    await assignRequisitionKeys(result.newJobs);
     for (const job of result.newJobs) {
       const processed = await processNewJob(job, {
         policy: ctx.policy,
         freshnessPolicy: ctx.freshnessPolicy,
+        blocklist: ctx.blocklist,
+        dedupeWindowDays: ctx.dedupeWindowDays,
         classify: ctx.classify,
         enrich: ctx.enrich,
         now: ctx.now,
         isBaselinePoll,
+        modelDeadlineMs: ctx.modelDeadlineMs,
       });
       if (processed.classifierUsed) llmCallsClassifier += 1;
       if (processed.enrichmentCalled) llmCallsEnrichment += 1;
@@ -683,11 +1222,39 @@ export async function runPoll(options: RunPollOptions = {}): Promise<PollRunSumm
   // trips the daily check. A hard kill (timeout/OOM) skips `finally` entirely;
   // reapStaleRuns (above) is the backstop for that case.
   try {
-    const [policy, freshnessPolicy, seniorityPolicy] = await Promise.all([
-      getFilterPolicy(),
-      getFreshnessPolicy(),
-      getSeniorityPolicy(),
-    ]);
+    // One-shot config upgrades: applied BEFORE this run reads the filter and
+    // freshness settings, so it polls and filters under the upgraded config.
+    // The enrichment hook's settings (profile, gate policy, tracks) are read
+    // when the hook is built, which is before runPoll, so the callers that
+    // build hooks (`buildPollHooks`) apply pending upgrades first; this call
+    // is then a no-op for them and still covers callers that pass their own
+    // hooks. Failures are isolated: an
+    // upgrade that can't apply logs, stays pending for the next run, and
+    // never blocks polling.
+    try {
+      const { applyPendingConfigUpgrades } = await import("./config-upgrades");
+      const upgrade = await applyPendingConfigUpgrades();
+      if (upgrade.applied) {
+        console.log(
+          JSON.stringify({ at: "configUpgrade", id: upgrade.upgradeId, steps: upgrade.steps }),
+        );
+      }
+    } catch (error) {
+      console.error(
+        `config upgrade failed (non-fatal, retries next poll): ${
+          error instanceof Error ? error.message : error
+        }`,
+      );
+    }
+
+    const [policy, freshnessPolicy, seniorityPolicy, blocklist, dedupeWindowDays] =
+      await Promise.all([
+        getFilterPolicy(),
+        getFreshnessPolicy(),
+        getSeniorityPolicy(),
+        getCompanyBlocklist(),
+        getDedupeWindowDays(),
+      ]);
     const limit = pLimit(CONCURRENCY);
 
     // Companies are already in lastPolledAt order (oldest first): under budget
@@ -701,12 +1268,15 @@ export async function runPoll(options: RunPollOptions = {}): Promise<PollRunSumm
         const result = await pollAndPersist(company, {
           policy,
           freshnessPolicy,
+          blocklist,
+          dedupeWindowDays,
           classify: options.classify,
           enrich,
           now,
           // Yield the heaviest boards before the run's wall-clock budget is
           // spent, so no single adapter can run the function to its 300s kill.
           deadlineMs: startedMs + timeBudgetMs,
+          modelDeadlineMs: startedMs + MODEL_CALL_DEADLINE_MS,
         });
         if (result.polled) summary.companiesPolled += 1;
         summary.jobsSeen += result.jobsSeen;
@@ -729,6 +1299,7 @@ export async function runPoll(options: RunPollOptions = {}): Promise<PollRunSumm
         policy,
         seniorityPolicy,
         now,
+        blocklist,
         deadlineMs: startedMs + timeBudgetMs,
       });
       summary.feedsDue = feeds.feedsDue;
@@ -736,17 +1307,49 @@ export async function runPoll(options: RunPollOptions = {}): Promise<PollRunSumm
       summary.jobsSeenFeed = feeds.jobsSeenFeed;
       summary.jobsNewFeed = feeds.jobsNewFeed;
       summary.errors.push(...feeds.errors);
-      for (const job of feeds.newJobs) {
+      await assignRequisitionKeys(feeds.newJobs);
+      // Feed rows an earlier run inserted but never processed (its deadline
+      // hit), within the ingest window, go first; then this run's new rows.
+      const { listFeedAdapters } = await import("@/adapters/feed-registry");
+      const feedKinds = listFeedAdapters().map((adapter) => adapter.id);
+      const newIds = feeds.newJobs.map((job) => job.id);
+      const deferred =
+        feedKinds.length === 0
+          ? []
+          : await db
+              .select()
+              .from(jobs)
+              .where(
+                and(
+                  isNull(jobs.filterOutcome),
+                  inArray(jobs.source, feedKinds),
+                  sql`${jobs.firstSeenAt} >= ${new Date(now.getTime() - freshnessPolicy.maxIngestAgeHours * HOUR_MS).toISOString()}`,
+                  ...(newIds.length > 0 ? [notInArray(jobs.id, newIds)] : []),
+                ),
+              )
+              .limit(200);
+      const queue = [...orderFeedQueue(deferred), ...orderFeedQueue(feeds.newJobs)];
+      let started = 0;
+      for (const job of queue) {
+        if (Date.now() - startedMs >= FEED_JOB_DEADLINE_MS) {
+          summary.feedJobsDeferred = queue.length - started;
+          summary.outOfBudget = true;
+          break;
+        }
+        started += 1;
         // Feed jobs are never a baseline poll: the feed query is age-bounded
         // (maxAgeDays) and postings carry a source postedAt, so the freshness
         // gate judges them on real posting age like any live board job.
         const processed = await processNewJob(job, {
           policy,
           freshnessPolicy,
+          blocklist,
+          dedupeWindowDays,
           classify: options.classify,
           enrich,
           now,
           isBaselinePoll: false,
+          modelDeadlineMs: startedMs + MODEL_CALL_DEADLINE_MS,
         });
         if (processed.classifierUsed) summary.llmCallsClassifier += 1;
         if (processed.enrichmentCalled) summary.llmCallsEnrichment += 1;
@@ -771,6 +1374,7 @@ export async function runPoll(options: RunPollOptions = {}): Promise<PollRunSumm
           classify: options.classify,
           now,
           deadlineMs: startedMs + timeBudgetMs,
+          modelDeadlineMs: startedMs + MODEL_CALL_DEADLINE_MS,
         });
         summary.backfilledEnrichments = backfilled.enrichments;
         summary.backfilledClassifications = backfilled.classifications;

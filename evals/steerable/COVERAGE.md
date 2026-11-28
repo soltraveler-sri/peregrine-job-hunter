@@ -17,7 +17,7 @@ coverage:
     watchlist: poll policy and undo fixtures
   routeClasses:
     answer: peregrine.routing.answer, peregrine.routing.read-tool-answer
-    single action: peregrine.routing.undo-directive, peregrine.routing.navigation, peregrine.routing.canonical-example, peregrine.routing.cover-letter-letters
+    single action: peregrine.routing.undo-directive, peregrine.routing.navigation, peregrine.routing.canonical-example
     action chain: peregrine.routing.jobs-dump-chain
     workflow needing the loop: peregrine.routing.jobs-dump-workflow
     clarification: peregrine.routing.prose-fallthrough, peregrine.routing.ambiguous-clarification
@@ -44,8 +44,8 @@ coverage:
     undo-refusal: peregrine.undo.refused-poll
 
 novelFixtures:
-  added: 31
-  ids: See the kind directories beside this summary; each fixture pins a distinct route, policy, undo, surface, or context cell. The cover-letter routing fixture (peregrine.routing.cover-letter-letters) was added when the block-assembly letter system was retired (2026-07-17): it pins that a "draft a cover letter" utterance routes to nav.open_surface for the letters surface, never to a removed block action.
+  added: 30
+  ids: See the kind directories beside this summary; each fixture pins a distinct route, policy, undo, surface, or context cell.
 
 secondRun:
   result: nothing-new

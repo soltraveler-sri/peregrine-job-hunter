@@ -61,6 +61,7 @@ describe("value coercions", () => {
   it.each([
     ["1", "A"], ["2A", "A"], ["a", "A"], ["Tier 1", "A"],
     ["2B", "B"], ["3", "B"], ["b", "B"], ["", "B"], ["??", "B"],
+    ["W", "W"], ["w", "W"], ["watch", "W"], ["Tier W", "W"],
   ])("tier %s → %s", (input, expected) => {
     expect(coerceTier(input)).toBe(expected);
   });
@@ -95,5 +96,16 @@ describe("value coercions", () => {
       ats_type: "", // custom → resolver decides
       ats_slug: "", // token without a pollable platform is dropped
     });
+  });
+});
+
+describe("the owner column", () => {
+  it("maps owner or ownership and keeps only the judge's ownership values", async () => {
+    const { mapHeadersDeterministic, remapRecords, coerceOwner } = await import("./csv-mapping");
+    const { map } = mapHeadersDeterministic(["name", "careers_url", "Ownership"]);
+    expect(map.owner).toBe("Ownership");
+    const [row] = remapRecords([{ name: "Optro", careers_url: "optro.example", Ownership: "PE_Lean_Cut" }], map);
+    expect(row.owner).toBe("pe_lean_cut");
+    expect(coerceOwner("Vista")).toBe("");
   });
 });

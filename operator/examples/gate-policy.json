@@ -1,0 +1,19 @@
+{
+  "$comment": "FICTIONAL EXAMPLE — replace before use. Overrides of the default gate policy: list only what changes. Keyed ceiling maps merge with the defaults key by key, and null removes a default ceiling (for example \"remoteCaps\": { \"hybrid_or_onsite\": null } for a candidate happy to commute). Defaults are documented in operator/README.md.",
+  "payFloor": { "annualUsd": 140000, "belowFloorCap": 4 },
+  "orgTypeCaps": { "staffing_multi_client": 3 },
+  "leadershipCaps": { "director_plus": 4 },
+  "findingCaps": { "contractOrTemp": 5, "extremeHoursSignal": 4 },
+  "dealbreakers": [
+    {
+      "id": "clearance-required",
+      "description": "The role requires an active security clearance or eligibility to obtain one.",
+      "effect": "fail"
+    },
+    {
+      "id": "weapons-or-surveillance",
+      "description": "The work is on weapons systems, military targeting, or mass surveillance products.",
+      "effect": "fail"
+    }
+  ]
+}

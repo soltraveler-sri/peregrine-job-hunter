@@ -85,7 +85,7 @@ describe("domainSlugs (domain-derived candidates)", () => {
     expect(domainSlugs("https://careers.microsoft.com")).toContain("microsoft");
   });
 
-  it("de-glues marketing prefixes", async () => {
+  it("de-glues careers-site prefixes", async () => {
     const { domainSlugs } = await import("./resolver");
     expect(domainSlugs("https://lifeatcanva.com")).toEqual(expect.arrayContaining(["lifeatcanva", "canva"]));
   });
